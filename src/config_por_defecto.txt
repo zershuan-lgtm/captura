@@ -1,0 +1,29 @@
+# Configuración de Captura. Tras editarla: clic derecho en el icono > Recargar configuración.
+
+# Ejemplos: ImprPant, F9, Ctrl+Shift+S
+tecla = ImprPant
+
+# Dónde se guarda. Fechas: %y año, %mo mes, %d día, %h hora, %mi minuto, %s segundo.
+# %ra{10} = 10 caracteres aleatorios. Para una carpeta por día: subcarpeta = %y-%mo\%d
+carpeta = %USERPROFILE%\Pictures\Screenshots
+subcarpeta = %y-%mo
+nombre = %ra{10}
+
+# webp, jxl, o los dos separados por coma: webp, jxl
+formatos = webp
+
+# Calidad 0-100. Esfuerzo: más alto = archivo más pequeño pero más lento (webp 0-6, jxl 1-9).
+webp_calidad = 75
+webp_esfuerzo = 4
+jxl_calidad = 90
+jxl_esfuerzo = 4
+
+portapapeles = si
+lupa = si
+
+# Sonido al capturar: madera, cristal, kalimba o ninguno. Volumen 0-100.
+sonido = madera
+volumen = 50
+
+# Cuánto se oscurece la pantalla al seleccionar, 0-90
+oscurecer = 20

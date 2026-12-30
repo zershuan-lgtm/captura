@@ -1,0 +1,303 @@
+//! Configuración: un `config.txt` de líneas `clave = valor` junto al .exe.
+
+use std::path::PathBuf;
+use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+
+const POR_DEFECTO: &str = include_str!("config_por_defecto.txt");
+
+#[derive(Clone)]
+pub struct Config {
+    pub mods: u32,
+    pub tecla: u32,
+    pub carpeta: String,
+    pub subcarpeta: String,
+    pub nombre: String,
+    pub webp: bool,
+    pub jxl: bool,
+    pub webp_calidad: f32,
+    pub webp_esfuerzo: i32,
+    pub jxl_calidad: f32,
+    pub jxl_esfuerzo: i32,
+    pub portapapeles: bool,
+    pub lupa: bool,
+    pub oscurecer: u32,
+    pub sonido: String,
+    pub volumen: u32,
+}
+
+pub fn ruta() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.with_file_name("config.txt")
+}
+
+/// Lee la configuración. Si hay errores devuelve igualmente una configuración
+/// utilizable, junto con la descripción de lo que está mal.
+pub fn cargar() -> (Config, Vec<String>) {
+    let mut errores = Vec::new();
+    let mut c = Config {
+        mods: 0, tecla: 0, carpeta: String::new(), subcarpeta: String::new(), nombre: String::new(),
+        webp: true, jxl: false, webp_calidad: 75.0, webp_esfuerzo: 4, jxl_calidad: 90.0,
+        jxl_esfuerzo: 4, portapapeles: true, lupa: true, oscurecer: 20,
+        sonido: String::new(), volumen: 50,
+    };
+    aplicar(&mut c, POR_DEFECTO, &mut errores);
+    match std::fs::read_to_string(ruta()) {
+        Ok(t) => aplicar(&mut c, &t, &mut errores),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Err(e) = std::fs::write(ruta(), POR_DEFECTO) {
+                errores.push(format!("No se pudo crear config.txt: {e}"));
+            }
+        }
+        Err(e) => errores.push(format!("No se pudo leer config.txt: {e}")),
+    }
+    (c, errores)
+}
+
+fn aplicar(c: &mut Config, texto: &str, errores: &mut Vec<String>) {
+    for linea in texto.trim_start_matches('\u{feff}').lines() {
+        let linea = linea.trim();
+        if linea.is_empty() || linea.starts_with('#') {
+            continue;
+        }
+        let ok = linea.split_once('=').and_then(|(k, v)| poner(c, k.trim(), v.trim()));
+        if ok.is_none() {
+            errores.push(format!("Línea no válida en config.txt: {linea}"));
+        }
+    }
+}
+
+fn poner(c: &mut Config, clave: &str, v: &str) -> Option<()> {
+    fn num<T: std::str::FromStr + PartialOrd>(v: &str, min: T, max: T) -> Option<T> {
+        v.parse().ok().filter(|n| *n >= min && *n <= max)
+    }
+    fn si_no(v: &str) -> Option<bool> {
+        match v.to_lowercase().as_str() {
+            "si" | "sí" => Some(true),
+            "no" => Some(false),
+            _ => None,
+        }
+    }
+    fn texto(v: &str) -> Option<String> {
+        (!v.is_empty()).then(|| v.to_string())
+    }
+    match clave {
+        "tecla" => (c.mods, c.tecla) = leer_tecla(v)?,
+        "carpeta" => c.carpeta = expandir_entorno(&texto(v)?),
+        "subcarpeta" => c.subcarpeta = v.to_string(),
+        "nombre" => c.nombre = texto(v)?,
+        "formatos" => {
+            let (mut webp, mut jxl) = (false, false);
+            for f in v.split(',') {
+                match f.trim().to_lowercase().as_str() {
+                    "webp" => webp = true,
+                    "jxl" => jxl = true,
+                    _ => return None,
+                }
+            }
+            (c.webp, c.jxl) = (webp, jxl);
+        }
+        "webp_calidad" => c.webp_calidad = num(v, 0.0, 100.0)?,
+        "webp_esfuerzo" => c.webp_esfuerzo = num(v, 0, 6)?,
+        "jxl_calidad" => c.jxl_calidad = num(v, 0.0, 100.0)?,
+        "jxl_esfuerzo" => c.jxl_esfuerzo = num(v, 1, 9)?,
+        "portapapeles" => c.portapapeles = si_no(v)?,
+        "lupa" => c.lupa = si_no(v)?,
+        "oscurecer" => c.oscurecer = num(v, 0, 90)?,
+        "sonido" => c.sonido = crate::sonido::NOMBRES.contains(&v).then(|| v.to_string())?,
+        "volumen" => c.volumen = num(v, 0, 100)?,
+        _ => return None,
+    }
+    Some(())
+}
+
+/// "Ctrl+Shift+S", "ImprPant", "F9"... -> (modificadores, código de tecla)
+fn leer_tecla(v: &str) -> Option<(u32, u32)> {
+    let (mut mods, mut tecla) = (0, None);
+    for p in v.split('+') {
+        let p = p.trim().to_uppercase();
+        match p.as_str() {
+            "CTRL" => mods |= MOD_CONTROL,
+            "ALT" => mods |= MOD_ALT,
+            "SHIFT" | "MAYUS" => mods |= MOD_SHIFT,
+            "WIN" => mods |= MOD_WIN,
+            _ if tecla.is_some() => return None,
+            "IMPRPANT" | "PRINTSCREEN" => tecla = Some(VK_SNAPSHOT as u32),
+            _ if p.len() == 1 && p.as_bytes()[0].is_ascii_alphanumeric() => {
+                tecla = Some(p.as_bytes()[0] as u32)
+            }
+            _ => {
+                let n: u32 = p.strip_prefix('F')?.parse().ok()?;
+                tecla = (1..=24).contains(&n).then(|| VK_F1 as u32 + n - 1);
+                tecla?;
+            }
+        }
+    }
+    Some((mods, tecla?))
+}
+
+/// Lo contrario de `leer_tecla`. `None` si no sirve como tecla de captura:
+/// una letra sola dejaría de poder escribirse en los demás programas.
+pub fn texto_tecla(mods: u32, vk: u32) -> Option<String> {
+    let tecla = match vk {
+        v if v == VK_SNAPSHOT as u32 => "ImprPant".to_string(),
+        v if (VK_F1 as u32..=VK_F24 as u32).contains(&v) => format!("F{}", v - VK_F1 as u32 + 1),
+        v if v < 128 && (v as u8 as char).is_ascii_alphanumeric() && !(v as u8 as char).is_ascii_lowercase()
+            && mods & !MOD_SHIFT != 0 => (v as u8 as char).to_string(),
+        _ => return None,
+    };
+    let mut s = String::new();
+    for (m, t) in [(MOD_CONTROL, "Ctrl+"), (MOD_ALT, "Alt+"), (MOD_SHIFT, "Shift+"), (MOD_WIN, "Win+")] {
+        if mods & m != 0 {
+            s += t;
+        }
+    }
+    Some(s + &tecla)
+}
+
+/// Cambia una clave en config.txt sin tocar comentarios ni el resto de líneas.
+pub fn guardar_clave(clave: &str, valor: &str) -> std::io::Result<()> {
+    let texto = match std::fs::read_to_string(ruta()) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => POR_DEFECTO.to_string(),
+        Err(e) => return Err(e),
+    };
+    // Escribir aparte y renombrar: un corte a medias no deja el archivo vacío
+    let tmp = ruta().with_extension("tmp");
+    std::fs::write(&tmp, cambiar_clave(&texto, clave, valor))?;
+    std::fs::rename(&tmp, ruta())
+}
+
+fn cambiar_clave(texto: &str, clave: &str, valor: &str) -> String {
+    let nueva = format!("{clave} = {valor}");
+    let mut hecha = false;
+    let mut lineas: Vec<&str> = Vec::new();
+    for l in texto.lines() {
+        if !l.trim_start().starts_with('#') && l.split_once('=').is_some_and(|(k, _)| k.trim() == clave) {
+            if !hecha {
+                lineas.push(&nueva);
+            }
+            hecha = true;
+        } else {
+            lineas.push(l);
+        }
+    }
+    if !hecha {
+        lineas.push(&nueva);
+    }
+    lineas.join("\n") + "\n"
+}
+
+/// C:\Users\Ana\Pictures -> %USERPROFILE%\Pictures
+pub fn abreviar(ruta: &str) -> String {
+    match std::env::var("USERPROFILE").ok().and_then(|p| ruta.strip_prefix(&p).map(String::from)) {
+        Some(r) if r.is_empty() || r.starts_with('\\') => format!("%USERPROFILE%{r}"),
+        _ => ruta.to_string(),
+    }
+}
+
+fn expandir_entorno(v: &str) -> String {
+    let mut s = v.to_string();
+    for k in ["USERPROFILE", "OneDrive"] {
+        if let Ok(x) = std::env::var(k) {
+            s = s.replace(&format!("%{k}%"), &x);
+        }
+    }
+    s
+}
+
+/// Sustituye %y %mo %d %h %mi %s y %ra{n}, con la misma sintaxis que ShareX.
+pub fn expandir_patron(p: &str) -> String {
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    let mut s = p.to_string();
+    while let Some(i) = s.find("%ra{") {
+        let Some(f) = s[i..].find('}') else { break };
+        let n = s[i + 4..i + f].parse().unwrap_or(10usize).min(64);
+        s.replace_range(i..=i + f, &aleatorio(n));
+    }
+    // %mo y %mi antes que nada que empiece igual
+    s.replace("%y", &format!("{:04}", t.wYear))
+        .replace("%mo", &format!("{:02}", t.wMonth))
+        .replace("%mi", &format!("{:02}", t.wMinute))
+        .replace("%d", &format!("{:02}", t.wDay))
+        .replace("%h", &format!("{:02}", t.wHour))
+        .replace("%s", &format!("{:02}", t.wSecond))
+}
+
+fn aleatorio(n: usize) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    (0..n)
+        .map(|_| {
+            // RandomState se siembra con el generador del sistema
+            let r = std::collections::hash_map::RandomState::new().build_hasher().finish();
+            ABC[(r % ABC.len() as u64) as usize] as char
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn por_defecto_es_valido() {
+        let (c, e) = {
+            let mut e = Vec::new();
+            let (mut c, _) = cargar();
+            aplicar(&mut c, POR_DEFECTO, &mut e);
+            (c, e)
+        };
+        assert!(e.is_empty(), "{e:?}");
+        assert_eq!((c.mods, c.tecla), (0, VK_SNAPSHOT as u32));
+        assert!(c.webp && !c.jxl);
+        assert!(!c.carpeta.contains('%'));
+    }
+
+    #[test]
+    fn teclas() {
+        assert_eq!(leer_tecla("Ctrl+Shift+S"), Some((MOD_CONTROL | MOD_SHIFT, b'S' as u32)));
+        assert_eq!(leer_tecla("F9"), Some((0, VK_F9 as u32)));
+        for mala in ["Ctrl", "F25", "A+B", "", "ñ"] {
+            assert_eq!(leer_tecla(mala), None, "{mala}");
+        }
+    }
+
+    #[test]
+    fn tecla_ida_y_vuelta() {
+        for t in ["ImprPant", "F9", "Ctrl+Shift+S", "Alt+ImprPant", "Win+F24"] {
+            let (m, v) = leer_tecla(t).unwrap();
+            assert_eq!(texto_tecla(m, v).as_deref(), Some(t));
+        }
+        assert_eq!(texto_tecla(0, b'A' as u32), None);
+        assert_eq!(texto_tecla(MOD_SHIFT, b'A' as u32), None);
+        assert_eq!(texto_tecla(MOD_CONTROL, VK_NUMPAD1 as u32), None);
+    }
+
+    #[test]
+    fn cambiar_clave_respeta_lo_demas() {
+        let t = "# lupa = x\nlupa = si\nnombre = a\n";
+        assert_eq!(cambiar_clave(t, "lupa", "no"), "# lupa = x\nlupa = no\nnombre = a\n");
+        assert_eq!(cambiar_clave(t, "volumen", "3"), format!("{t}volumen = 3\n"));
+    }
+
+    #[test]
+    fn patrones() {
+        let s = expandir_patron("%y-%mo");
+        assert_eq!((s.len(), s.as_bytes()[4]), (7, b'-'));
+        let r = expandir_patron("%ra{10}");
+        assert!(r.len() == 10 && r.chars().all(|c| c.is_ascii_alphanumeric()));
+        assert_ne!(r, expandir_patron("%ra{10}"));
+    }
+
+    #[test]
+    fn valores_malos_se_avisan() {
+        let (mut c, _) = cargar();
+        let mut e = Vec::new();
+        aplicar(&mut c, "webp_calidad = 200\nformatos = png\nxxx = 1\nlupa = no", &mut e);
+        assert_eq!(e.len(), 3);
+        assert!(!c.lupa);
+    }
+}

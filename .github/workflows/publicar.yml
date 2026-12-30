@@ -1,0 +1,36 @@
+# Al subir una etiqueta vX.Y.Z compila, prueba y publica la versión.
+name: Publicar
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar que la etiqueta coincide con Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Preparar archivos
+        run: |
+          mkdir Captura jxl
+          cp target/release/captura.exe Captura/
+          curl -sSfLo jxl.zip https://github.com/libjxl/libjxl/releases/download/v0.13.0/jxl-x64-windows-static.zip
+          echo "e394519c05ea9e5b83947f89b40afbf1ea7c631a608406c5de945a4c5bdcdcb7 *jxl.zip" | sha256sum -c
+          7z e jxl.zip -ojxl -r cjxl.exe LICENSE.libjxl > /dev/null
+          cp jxl/cjxl.exe jxl/LICENSE.libjxl Captura/
+          7z a captura-windows.zip Captura
+          echo "${GITHUB_REF_NAME#v} $(sha256sum target/release/captura.exe | cut -c1-64)" > version.txt
+          cat version.txt
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes captura-windows.zip target/release/captura.exe version.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
