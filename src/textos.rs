@@ -82,24 +82,35 @@ textos! {
         ESC_TECLA: "Esc para dejar la anterior", "Esc to keep the current one";
         TECLA_OCUPADA: "Otro programa usa esa tecla", "Another program uses that key";
         IMPR_PANT: "Impr Pant", "Print Screen";
+        // Categorías
         SELECCION: "Al seleccionar", "While selecting";
-        LUPA: "Ampliar la zona del cursor", "Magnify the area under the cursor";
-        OSCURECER: "Oscurecer la pantalla", "Dim the screen";
         SONIDO: "Sonido", "Sound";
+        DESTINO: "Destino", "Destination";
+        FORMATO: "Formato", "Format";
+        GENERAL: "General", "General";
+        // Ajustes de cada una
+        LUPA: "Lupa junto al cursor", "Magnifier by cursor";
+        OSCURECER: "Oscurecer la pantalla", "Dim the screen";
+        AL_CAPTURAR: "Al capturar", "On capture";
         VOLUMEN: "Volumen", "Volume";
-        PORTAPAPELES: "Portapapeles", "Clipboard";
-        COPIAR: "Copiar cada captura", "Copy every capture";
-        CARPETA: "Guardar en", "Save to";
+        COPIAR: "Copiar al portapapeles", "Copy to clipboard";
+        CARPETA: "Carpeta", "Folder";
         SUBCARPETAS: "Subcarpetas", "Subfolders";
-        NOMBRE: "Nombre", "Name";
-        FORMATO: "Formato y calidad", "Format and quality";
+        NOMBRE: "Nombre del archivo", "File name";
+        GUARDAR_COMO: "Guardar como", "Save as";
+        CALIDAD_WEBP: "Calidad WebP", "WebP quality";
+        CALIDAD_JXL: "Calidad JPEG XL", "JPEG XL quality";
         IDIOMA: "Idioma", "Language";
-        INICIO: "Inicio", "Startup";
-        ABRIR_INICIO: "Abrir Captura al iniciar Windows", "Open Captura when Windows starts";
+        ABRIR_INICIO: "Iniciar con Windows", "Start with Windows";
+        VERSION: "Versión {}", "Version {}";
         MENU_INICIO: "Menú Inicio", "Start menu";
-        ETIQUETA_VERSION: "Versión", "Version";
     }
     opcion {
+        SI: "Sí", "On";
+        NO: "No", "Off";
+        F_WEBP: "WebP", "WebP";
+        F_JXL: "JPEG XL", "JPEG XL";
+        F_AMBOS: "WebP y JPEG XL", "WebP and JPEG XL";
         NINGUNO: "Ninguno", "None";
         OBTURADOR: "Obturador", "Shutter";
         INTERRUPTOR: "Interruptor", "Switch";

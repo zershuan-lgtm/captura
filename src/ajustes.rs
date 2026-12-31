@@ -20,15 +20,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const CLASE: &str = "CapturaAjustes";
 // Medidas a escala 100 %
-const ANCHO: f32 = 500.0;
+const ANCHO: f32 = 540.0;
 const MARGEN: f32 = 24.0;
-/// Todo lo que se puede tocar empieza en este eje; a su izquierda van las etiquetas.
-const EJE: f32 = 164.0;
 const DERECHA: f32 = ANCHO - MARGEN;
-const FILA: f32 = 34.0;
-/// Entre grupos. No hay cajas ni títulos: agrupa el espacio.
-const HUECO: f32 = 16.0;
-const ALTO: f32 = 652.0;
+// La grilla: categoría en MARGEN, nombre del ajuste en EJE y su control de CONTROL a DERECHA.
+// Todos los controles ocupan la columna entera, para que empiecen y acaben en la misma línea.
+const EJE: f32 = 164.0;
+const CONTROL: f32 = 328.0;
+const FILA: f32 = 32.0;
+/// Entre categorías, con una línea en medio.
+const HUECO: f32 = 24.0;
+const ALTO: f32 = 708.0;
 
 const SUBCARPETAS: [(Texto, &str); 3] =
     [(textos::CADA_MES, "%y-%mo"), (textos::CADA_DIA, "%y-%mo\\%d"), (textos::NINGUNA, "")];
@@ -39,6 +41,11 @@ const NOMBRES: [(Texto, &str); 4] = [
     (textos::POR_NUMERO, "%y-%mo-%d %i{3}"),
     (textos::AL_AZAR, "%ra{10}"),
 ];
+/// Con (WebP, JPEG XL).
+const FORMATOS: [(Texto, (bool, bool)); 3] =
+    [(textos::F_WEBP, (true, false)), (textos::F_JXL, (false, true)), (textos::F_AMBOS, (true, true))];
+/// Icono de Segoe Fluent Icons.
+const FLECHA: &str = "\u{E70D}";
 const IDIOMAS: [&str; 2] = ["Español", "English"];
 /// Ancho del tirador de los deslizadores.
 const TIRADOR: f32 = 4.0;
@@ -61,8 +68,7 @@ enum Ctl {
     Carpeta,
     Subcarpeta,
     Nombre,
-    Webp,
-    Jxl,
+    Formato,
     CalidadWebp,
     CalidadJxl,
     Idioma,
@@ -102,44 +108,48 @@ impl Ajustes {
         self.zonas.push((z, c));
     }
 
-    fn boton(&mut self, x: f32, y: f32, t: &str, c: Ctl, destacado: bool) {
-        let w = self.d.medir(t, Letra::Normal, None) + 24.0;
-        let z = Zona { x, y: y + 2.0, w, h: FILA - 4.0 };
+    fn columna(y: f32) -> Zona {
+        Zona { x: CONTROL, y: y + 2.0, w: DERECHA - CONTROL, h: FILA - 4.0 }
+    }
+
+    fn boton(&mut self, y: f32, t: &str, c: Ctl, destacado: bool) {
+        let z = Self::columna(y);
         self.zona(z, c);
         self.d.boton(z, t, destacado, self.encima == Some(c));
     }
 
-    /// Muestra el valor elegido; al pulsarlo se abre un menú de Windows.
-    fn lista(&mut self, y: f32, t: &str, c: Ctl) {
-        let (tema, z) = (self.d.tema, Zona { x: EJE, y: y + 2.0, w: 180.0, h: FILA - 4.0 });
+    /// Muestra el valor elegido; al pulsarlo se abre un menú o un diálogo de Windows.
+    fn campo(&mut self, y: f32, t: &str, icono: &str, c: Ctl) {
+        let (tema, z) = (self.d.tema, Self::columna(y));
         self.zona(z, c);
         self.d.control(z, 4.0, if self.encima == Some(c) { tema.encima } else { tema.control }, tema.borde);
         self.d.texto(Zona { x: z.x + 11.0, w: z.w - 40.0, ..z }, t, Letra::Normal, tema.texto, Alineado::Izquierda);
-        self.d.texto(Zona { x: z.x + z.w - 26.0, w: 16.0, ..z }, "\u{E70D}", Letra::Icono, tema.tenue, Alineado::Centro);
+        self.d.texto(Zona { x: z.x + z.w - 27.0, w: 16.0, ..z }, icono, Letra::Icono, tema.tenue, Alineado::Centro);
     }
 
-    fn casilla(&mut self, y: f32, t: &str, c: Ctl, marcada: bool) {
-        let tema = self.d.tema;
-        let w = self.d.medir(t, Letra::Normal, None);
-        self.zona(Zona { x: EJE, y: y + 5.0, w: w + 32.0, h: FILA - 10.0 }, c);
-        let z = Zona { x: EJE, y: y + (FILA - 18.0) / 2.0, w: 18.0, h: 18.0 };
-        if marcada {
-            self.d.caja(z, 4.0, tema.acento);
-            self.d.texto(z, "\u{E73E}", Letra::Icono, tema.sobre_acento, Alineado::Centro);
+    fn interruptor(&mut self, y: f32, c: Ctl, si: bool) {
+        let (tema, z) = (self.d.tema, Self::columna(y));
+        self.zona(z, c);
+        let p = Zona { x: CONTROL, y: y + (FILA - 20.0) / 2.0, w: 40.0, h: 20.0 };
+        let (color, x) = if si {
+            self.d.caja(p, 10.0, tema.acento);
+            (tema.sobre_acento, p.x + 24.0)
         } else {
-            self.d.control(z, 4.0, if self.encima == Some(c) { tema.encima } else { tema.control }, tema.linea);
-        }
-        self.d.texto(Zona { x: EJE + 28.0, y, w: w + 4.0, h: FILA }, t, Letra::Normal, tema.texto, Alineado::Izquierda);
+            self.d.control(p, 10.0, if self.encima == Some(c) { tema.encima } else { tema.control }, tema.linea);
+            (tema.tenue, p.x + 4.0)
+        };
+        self.d.caja(Zona { x, y: p.y + 4.0, w: 12.0, h: 12.0 }, 6.0, color);
+        let t = if si { textos::SI } else { textos::NO };
+        self.d.texto(Zona { x: CONTROL + 50.0, w: 60.0, ..z }, t.t(), Letra::Normal, tema.texto, Alineado::Izquierda);
     }
 
-    /// Deslizador desde `x` hasta el margen, con su valor al final.
-    fn deslizador(&mut self, x: f32, y: f32, c: Ctl, activo: bool) {
+    fn deslizador(&mut self, y: f32, c: Ctl, activo: bool) {
         let ((v, max), t) = (self.valor(c), self.d.tema);
-        let z = Zona { x, y: y + 5.0, w: DERECHA - x - 40.0, h: FILA - 10.0 };
+        let z = Zona { w: DERECHA - CONTROL - 36.0, ..Self::columna(y) };
         if activo {
             self.zona(z, c);
         }
-        let (medio, p) = (y + FILA / 2.0, v as f32 / max as f32 * (z.w - TIRADOR));
+        let (x, medio, p) = (z.x, y + FILA / 2.0, v as f32 / max as f32 * (z.w - TIRADOR));
         self.d.caja(Zona { x, y: medio - 1.0, w: z.w, h: 2.0 }, 1.0, if activo { t.linea } else { t.borde });
         if activo {
             self.d.caja(Zona { x, y: medio - 1.0, w: p, h: 2.0 }, 1.0, t.acento);
@@ -148,8 +158,22 @@ impl Ajustes {
         // Un hueco a los lados lo separa de la línea
         self.d.caja(Zona { x: tirador.x - 2.0, w: TIRADOR + 4.0, ..tirador }, 0.0, t.fondo);
         self.d.caja(tirador, 2.0, if activo { t.acento } else { t.borde });
-        let n = Zona { x: DERECHA - 36.0, y, w: 36.0, h: FILA };
+        let n = Zona { x: DERECHA - 32.0, y, w: 32.0, h: FILA };
         self.d.texto(n, &v.to_string(), Letra::Normal, if activo { t.texto } else { t.linea }, Alineado::Derecha);
+    }
+
+    /// Línea y nombre de la categoría, a la altura de su primera fila. Avanza `y` hasta esa fila.
+    fn categoria(&mut self, y: &mut f32, t: Texto) {
+        let tema = self.d.tema;
+        let g = 1.0f32.max(self.d.escala.round()) / self.d.escala;
+        self.d.caja(Zona { x: MARGEN, y: *y + HUECO / 2.0, w: DERECHA - MARGEN, h: g }, 0.0, tema.separador);
+        *y += HUECO;
+        self.d.texto(Zona { x: MARGEN, y: *y, w: EJE - MARGEN - 12.0, h: FILA }, t.t(), Letra::Titulo, tema.texto, Alineado::Izquierda);
+    }
+
+    fn nombre(&self, y: f32, t: &str, activo: bool) {
+        let c = if activo { self.d.tema.texto } else { self.d.tema.linea };
+        self.d.texto(Zona { x: EJE, y, w: CONTROL - EJE - 4.0, h: FILA }, t, Letra::Normal, c, Alineado::Izquierda);
     }
 
     fn etiqueta(&self, y: f32, t: Texto) {
@@ -189,83 +213,86 @@ impl Ajustes {
         let t = self.d.tema;
         self.d.caja(Zona { x: -1.0, y: -1.0, w: ANCHO + 2.0, h: self.alto + 2.0 }, 0.0, t.fondo);
         self.pintar_tecla();
-        let valor = |y| Zona { x: EJE, y, w: DERECHA - EJE, h: FILA };
-        let mut y = 108.0 + HUECO;
+        let mut y = 108.0;
 
-        self.etiqueta(y, textos::SELECCION);
-        self.casilla(y, textos::LUPA.t(), Ctl::Lupa, self.cfg.lupa);
+        self.categoria(&mut y, textos::SELECCION);
+        self.nombre(y, textos::LUPA.t(), true);
+        self.interruptor(y, Ctl::Lupa, self.cfg.lupa);
         y += FILA;
-        self.d.texto(valor(y), textos::OSCURECER.t(), Letra::Normal, t.texto, Alineado::Izquierda);
-        self.deslizador(EJE + 154.0, y, Ctl::Oscurecer, true);
-        y += FILA + HUECO;
+        self.nombre(y, textos::OSCURECER.t(), true);
+        self.deslizador(y, Ctl::Oscurecer, true);
+        y += FILA;
 
-        self.etiqueta(y, textos::SONIDO);
+        self.categoria(&mut y, textos::SONIDO);
         let i = sonido::NOMBRES.iter().position(|n| *n == self.cfg.sonido).unwrap_or(0);
-        self.lista(y, SONIDOS[i].t(), Ctl::Sonido);
+        self.nombre(y, textos::AL_CAPTURAR.t(), true);
+        self.campo(y, SONIDOS[i].t(), FLECHA, Ctl::Sonido);
         y += FILA;
-        self.etiqueta(y, textos::VOLUMEN);
-        self.deslizador(EJE, y, Ctl::Volumen, i > 0);
-        y += FILA + HUECO;
+        self.nombre(y, textos::VOLUMEN.t(), i > 0);
+        self.deslizador(y, Ctl::Volumen, i > 0);
+        y += FILA;
 
-        self.etiqueta(y, textos::PORTAPAPELES);
-        self.casilla(y, textos::COPIAR.t(), Ctl::Portapapeles, self.cfg.portapapeles);
+        self.categoria(&mut y, textos::DESTINO);
+        self.nombre(y, textos::COPIAR.t(), true);
+        self.interruptor(y, Ctl::Portapapeles, self.cfg.portapapeles);
         y += FILA;
-        self.etiqueta(y, textos::CARPETA);
-        let cambiar = textos::CAMBIAR_CARPETA.t();
-        let w = self.d.medir(cambiar, Letra::Normal, None) + 24.0;
+        self.nombre(y, textos::CARPETA.t(), true);
         // Si la ruta no cabe, se recorta por el principio: el final es lo que se reconoce
         let mut ruta = config::abreviar(&self.cfg.carpeta).replace("%USERPROFILE%\\", "");
-        while self.d.medir(&ruta, Letra::Normal, None) > DERECHA - EJE - w - 12.0 {
+        while self.d.medir(&ruta, Letra::Normal, None) > DERECHA - CONTROL - 42.0 {
             let Some((_, resto)) = ruta.trim_start_matches("…\\").split_once('\\') else { break };
             ruta = format!("…\\{resto}");
         }
-        self.d.texto(Zona { w: DERECHA - EJE - w - 12.0, ..valor(y) }, &ruta, Letra::Normal, t.texto, Alineado::Izquierda);
-        self.boton(DERECHA - w, y, cambiar, Ctl::Carpeta, false);
+        self.campo(y, &ruta, "\u{E838}", Ctl::Carpeta);
         y += FILA;
-        self.etiqueta(y, textos::SUBCARPETAS);
+        self.nombre(y, textos::SUBCARPETAS.t(), true);
         let v = SUBCARPETAS.iter().find(|s| s.1 == self.cfg.subcarpeta).map_or(textos::A_MEDIDA, |s| s.0);
-        self.lista(y, v.t(), Ctl::Subcarpeta);
+        self.campo(y, v.t(), FLECHA, Ctl::Subcarpeta);
         y += FILA;
-        self.etiqueta(y, textos::NOMBRE);
+        self.nombre(y, textos::NOMBRE.t(), true);
         let v = NOMBRES.iter().find(|n| n.1 == self.cfg.nombre).map_or(textos::A_MEDIDA, |s| s.0);
-        self.lista(y, v.t(), Ctl::Nombre);
+        self.campo(y, v.t(), FLECHA, Ctl::Nombre);
         y += FILA;
-        self.d.texto(Zona { y, h: 18.0, ..valor(y) }, &self.ejemplo, Letra::Pequena, t.tenue, Alineado::Izquierda);
-        y += 24.0;
-        self.etiqueta(y, textos::FORMATO);
-        self.casilla(y, "WebP", Ctl::Webp, self.cfg.webp);
-        self.deslizador(EJE + 104.0, y, Ctl::CalidadWebp, self.cfg.webp);
-        y += FILA;
-        self.casilla(y, "JPEG XL", Ctl::Jxl, self.cfg.jxl);
-        self.deslizador(EJE + 104.0, y, Ctl::CalidadJxl, self.cfg.jxl);
-        y += FILA + HUECO;
+        self.d.texto(Zona { x: CONTROL, y, w: DERECHA - CONTROL + 8.0, h: 20.0 }, &self.ejemplo, Letra::Pequena, t.tenue, Alineado::Izquierda);
+        y += 20.0;
 
-        self.etiqueta(y, textos::IDIOMA);
-        self.lista(y, IDIOMAS[textos::ingles() as usize], Ctl::Idioma);
+        self.categoria(&mut y, textos::FORMATO);
+        self.nombre(y, textos::GUARDAR_COMO.t(), true);
+        let v = FORMATOS.iter().find(|f| f.1 == (self.cfg.webp, self.cfg.jxl)).map_or(textos::A_MEDIDA, |f| f.0);
+        self.campo(y, v.t(), FLECHA, Ctl::Formato);
         y += FILA;
-        self.etiqueta(y, textos::INICIO);
-        self.casilla(y, textos::ABRIR_INICIO.t(), Ctl::Inicio, self.inicio);
+        self.nombre(y, textos::CALIDAD_WEBP.t(), self.cfg.webp);
+        self.deslizador(y, Ctl::CalidadWebp, self.cfg.webp);
         y += FILA;
-        self.etiqueta(y, textos::ETIQUETA_VERSION);
-        // Este valor cuenta también cómo va la actualización
+        self.nombre(y, textos::CALIDAD_JXL.t(), self.cfg.jxl);
+        self.deslizador(y, Ctl::CalidadJxl, self.cfg.jxl);
+        y += FILA;
+
+        self.categoria(&mut y, textos::GENERAL);
+        self.nombre(y, textos::IDIOMA.t(), true);
+        self.campo(y, IDIOMAS[textos::ingles() as usize], FLECHA, Ctl::Idioma);
+        y += FILA;
+        self.nombre(y, textos::ABRIR_INICIO.t(), true);
+        self.interruptor(y, Ctl::Inicio, self.inicio);
+        y += FILA;
+        // Este nombre cuenta también cómo va la actualización
         let (version, boton, destacar) = match ESTADO.with_borrow(|e| e.clone()) {
-            Estado::Buscando => (VERSION.to_string(), textos::BUSCANDO.t().to_string(), false),
+            Estado::Buscando => (textos::VERSION.con(VERSION), textos::BUSCANDO.t().to_string(), false),
             Estado::AlDia => (textos::AL_DIA.con(VERSION), textos::BUSCAR_ACTUALIZACIONES.t().into(), false),
             Estado::Hay(n) => (textos::DISPONIBLE.con(&n.version), textos::INSTALAR_VERSION.con(&n.version), true),
-            Estado::Instalando | Estado::Reiniciar => (VERSION.into(), textos::INSTALANDO.t().into(), false),
+            Estado::Instalando | Estado::Reiniciar => (textos::VERSION.con(VERSION), textos::INSTALANDO.t().into(), false),
             Estado::Actualizado => (textos::INSTALADA.con(VERSION), textos::BUSCAR_ACTUALIZACIONES.t().into(), false),
-            Estado::Reposo | Estado::Fallo { .. } => (VERSION.into(), textos::BUSCAR_ACTUALIZACIONES.t().into(), false),
+            Estado::Reposo | Estado::Fallo { .. } => (textos::VERSION.con(VERSION), textos::BUSCAR_ACTUALIZACIONES.t().into(), false),
         };
-        self.d.texto(valor(y), &version, Letra::Normal, t.texto, Alineado::Izquierda);
-        let w = self.d.medir(&boton, Letra::Normal, None) + 24.0;
-        self.boton(DERECHA - w, y, &boton, Ctl::Actualizar, destacar);
+        self.nombre(y, &version, true);
+        self.boton(y, &boton, Ctl::Actualizar, destacar);
         y += FILA;
         if !self.instalada {
-            self.etiqueta(y, textos::MENU_INICIO);
-            self.boton(EJE, y, textos::INSTALAR_CAPTURA.t(), Ctl::Instalar, false);
+            self.nombre(y, textos::MENU_INICIO.t(), true);
+            self.boton(y, textos::INSTALAR_CAPTURA.t(), Ctl::Instalar, false);
             y += FILA;
         }
-        debug_assert_eq!(y + MARGEN, self.alto);
+        debug_assert_eq!(y + 16.0, self.alto);
     }
 
     fn repintar(&self) {
@@ -325,16 +352,6 @@ impl Ajustes {
         self.ejemplo = ejemplo(&self.cfg);
     }
 
-    fn formatos(&mut self, webp: bool, jxl: bool) {
-        let v = match (webp, jxl) {
-            (true, true) => "webp, jxl",
-            (true, false) => "webp",
-            (false, true) => "jxl",
-            _ => return, // siempre queda al menos uno
-        };
-        self.fijar("formatos", v);
-    }
-
     /// Opciones de una lista y la que está elegida.
     fn opciones(&self, c: Ctl) -> (Vec<String>, Option<usize>) {
         let textos = |t: &[(Texto, &str)]| t.iter().map(|x| x.0.t().to_string()).collect();
@@ -342,6 +359,10 @@ impl Ajustes {
             Ctl::Sonido => (SONIDOS.iter().map(|s| s.t().into()).collect(), sonido::NOMBRES.iter().position(|n| *n == self.cfg.sonido)),
             Ctl::Subcarpeta => (textos(&SUBCARPETAS), SUBCARPETAS.iter().position(|s| s.1 == self.cfg.subcarpeta)),
             Ctl::Nombre => (textos(&NOMBRES), NOMBRES.iter().position(|n| n.1 == self.cfg.nombre)),
+            Ctl::Formato => (
+                FORMATOS.iter().map(|f| f.0.t().into()).collect(),
+                FORMATOS.iter().position(|f| f.1 == (self.cfg.webp, self.cfg.jxl)),
+            ),
             Ctl::Idioma => (IDIOMAS.map(String::from).to_vec(), Some(textos::ingles() as usize)),
             _ => (Vec::new(), None),
         }
@@ -355,6 +376,7 @@ impl Ajustes {
             }
             Ctl::Subcarpeta => self.fijar("subcarpeta", SUBCARPETAS[i].1),
             Ctl::Nombre => self.fijar("nombre", NOMBRES[i].1),
+            Ctl::Formato => self.fijar("formatos", ["webp", "jxl", "webp, jxl"][i]),
             Ctl::Idioma => {
                 self.fijar("idioma", ["es", "en"][i]);
                 unsafe { SetWindowTextW(self.hwnd, ancho(textos::TITULO_AJUSTES.t()).as_ptr()) };
@@ -374,8 +396,6 @@ impl Ajustes {
             }
             Ctl::Lupa => self.fijar("lupa", if self.cfg.lupa { "no" } else { "si" }),
             Ctl::Portapapeles => self.fijar("portapapeles", if self.cfg.portapapeles { "no" } else { "si" }),
-            Ctl::Webp => self.formatos(!self.cfg.webp, self.cfg.jxl),
-            Ctl::Jxl => self.formatos(self.cfg.webp, !self.cfg.jxl),
             Ctl::Inicio => {
                 crate::alternar_inicio(self.principal);
                 self.inicio = crate::inicia_con_windows();
@@ -541,7 +561,7 @@ unsafe fn desplegar(hwnd: HWND, z: Zona, escala: f32, opciones: &[String], elegi
 unsafe fn activar(p: *mut Ajustes, c: Ctl) {
     if c == Ctl::Carpeta {
         crate::cambiar_carpeta((*p).principal, (*p).hwnd);
-    } else if matches!(c, Ctl::Sonido | Ctl::Subcarpeta | Ctl::Nombre | Ctl::Idioma) {
+    } else if matches!(c, Ctl::Sonido | Ctl::Subcarpeta | Ctl::Nombre | Ctl::Formato | Ctl::Idioma) {
         let (hwnd, escala, (opciones, elegida)) = ((*p).hwnd, (*p).d.escala, (*p).opciones(c));
         let Some(z) = (*p).zonas.iter().find(|z| z.1 == c).map(|z| z.0) else { return };
         let i = desplegar(hwnd, z, escala, &opciones, elegida);

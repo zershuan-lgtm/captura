@@ -20,6 +20,7 @@ pub struct Tema {
     pub encima: u32,
     pub borde: u32,
     pub linea: u32,
+    pub separador: u32,
     pub texto: u32,
     pub tenue: u32,
     pub acento: u32,
@@ -33,10 +34,10 @@ impl Tema {
         let luz = [(16, 0.299), (8, 0.587), (0, 0.114)].iter().map(|(d, p)| (acento >> d & 0xFF) as f32 * p).sum::<f32>();
         let sobre_acento = if luz > 140.0 { 0x000000 } else { 0xFFFFFF };
         if oscuro {
-            Tema { oscuro, fondo: 0x202020, control: 0x2D2D2D, encima: 0x353535, borde: 0x434343, linea: 0x5A5A5A,
+            Tema { oscuro, fondo: 0x202020, control: 0x2D2D2D, encima: 0x353535, borde: 0x434343, linea: 0x5A5A5A, separador: 0x363636,
                 texto: 0xFFFFFF, tenue: 0xB0B0B0, acento, sobre_acento }
         } else {
-            Tema { oscuro, fondo: 0xF9F9F9, control: 0xFFFFFF, encima: 0xF0F0F0, borde: 0xCFCFCF, linea: 0x9A9A9A,
+            Tema { oscuro, fondo: 0xF9F9F9, control: 0xFFFFFF, encima: 0xF0F0F0, borde: 0xCFCFCF, linea: 0x9A9A9A, separador: 0xE2E2E2,
                 texto: 0x1A1A1A, tenue: 0x5C5C5C, acento, sobre_acento }
         }
     }
