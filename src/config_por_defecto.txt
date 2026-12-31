@@ -21,8 +21,8 @@ jxl_esfuerzo = 4
 portapapeles = si
 lupa = si
 
-# Sonido al capturar: madera, cristal, kalimba o ninguno. Volumen 0-100.
-sonido = madera
+# Sonido al capturar: piedra, clic, gota, vidrio o ninguno. Volumen 0-100.
+sonido = piedra
 volumen = 50
 
 # Cuánto se oscurece la pantalla al seleccionar, 0-90

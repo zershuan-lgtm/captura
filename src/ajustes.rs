@@ -28,7 +28,7 @@ const FILA: f32 = 40.0;
 const DERECHA: f32 = ANCHO - MARGEN - 14.0;
 
 const SUBCARPETAS: [(&str, &str); 3] = [("Por mes", "%y-%mo"), ("Por día", "%y-%mo\\%d"), ("Ninguna", "")];
-const SONIDOS: [&str; 4] = ["Ninguno", "Madera", "Cristal", "Kalimba"];
+const SONIDOS: [&str; 5] = ["Ninguno", "Piedra", "Clic", "Gota", "Vidrio"];
 
 thread_local! {
     static VENTANA: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -256,7 +256,7 @@ impl Ajustes {
 
         let f = self.seccion(&mut y, "Sonido", &["Al capturar", "Volumen"]);
         let i = sonido::NOMBRES.iter().position(|n| *n == self.cfg.sonido);
-        self.opciones(f, 68.0, &SONIDOS, Ctl::Sonido, i);
+        self.opciones(f, 58.0, &SONIDOS, Ctl::Sonido, i);
         self.deslizador(f + FILA, Ctl::Volumen, self.cfg.sonido != "ninguno");
 
         let filas = ["Carpeta", "Subcarpetas", "Formatos", "Calidad WebP", "Calidad JPEG XL"];

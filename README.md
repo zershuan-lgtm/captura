@@ -40,6 +40,5 @@ Compilar: hacen falta Rust (`stable-x86_64-pc-windows-gnu`) y MinGW-w64. `compil
 
 ## Créditos
 
-Sonidos hechos con muestras de [VCSL](https://github.com/sgossner/VCSL) (CC0), reducidas a unos 13 KB cada una con
-`herramientas/sonidos.py`. Usa [libwebp](https://chromium.googlesource.com/webm/libwebp) y el `cjxl` de
+Sonidos sintetizados desde cero con `herramientas/sonidos.py`, sin muestras (14-22 KB cada uno). Usa [libwebp](https://chromium.googlesource.com/webm/libwebp) y el `cjxl` de
 [libjxl](https://github.com/libjxl/libjxl).

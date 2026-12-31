@@ -105,7 +105,7 @@ fn poner(c: &mut Config, clave: &str, v: &str) -> Option<()> {
         "portapapeles" => c.portapapeles = si_no(v)?,
         "lupa" => c.lupa = si_no(v)?,
         "oscurecer" => c.oscurecer = num(v, 0, 90)?,
-        "sonido" => c.sonido = crate::sonido::NOMBRES.contains(&v).then(|| v.to_string())?,
+        "sonido" => c.sonido = crate::sonido::nombre(v)?.to_string(),
         "volumen" => c.volumen = num(v, 0, 100)?,
         _ => return None,
     }
