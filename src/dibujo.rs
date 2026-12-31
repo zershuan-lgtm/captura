@@ -8,28 +8,67 @@ use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::HiDpi::*;
+use windows_sys::Win32::System::LibraryLoader::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
-/// Colores 0xRRGGBB
+/// Colores 0xRRGGBB. Grises neutros, como los de Windows; el acento es el que eligió el usuario.
+#[derive(Clone, Copy)]
 pub struct Tema {
+    pub oscuro: bool,
     pub fondo: u32,
-    pub tarjeta: u32,
     pub control: u32,
     pub encima: u32,
+    pub borde: u32,
+    pub linea: u32,
     pub texto: u32,
     pub tenue: u32,
     pub acento: u32,
     pub sobre_acento: u32,
 }
 
-const OSCURO: Tema = Tema {
-    fondo: 0x18181B, tarjeta: 0x222226, control: 0x34343A, encima: 0x404048,
-    texto: 0xF2F2F4, tenue: 0x9C9CA6, acento: 0x4DA8FF, sobre_acento: 0x0B1B2B,
-};
-const CLARO: Tema = Tema {
-    fondo: 0xF4F4F6, tarjeta: 0xFFFFFF, control: 0xE6E6EA, encima: 0xDADAE0,
-    texto: 0x1C1C20, tenue: 0x62626C, acento: 0x0A6FD6, sobre_acento: 0xFFFFFF,
-};
+impl Tema {
+    fn actual() -> Tema {
+        let oscuro = tema_oscuro();
+        let acento = acento(oscuro);
+        let luz = [(16, 0.299), (8, 0.587), (0, 0.114)].iter().map(|(d, p)| (acento >> d & 0xFF) as f32 * p).sum::<f32>();
+        let sobre_acento = if luz > 140.0 { 0x000000 } else { 0xFFFFFF };
+        if oscuro {
+            Tema { oscuro, fondo: 0x202020, control: 0x2D2D2D, encima: 0x353535, borde: 0x434343, linea: 0x5A5A5A,
+                texto: 0xFFFFFF, tenue: 0xB0B0B0, acento, sobre_acento }
+        } else {
+            Tema { oscuro, fondo: 0xF9F9F9, control: 0xFFFFFF, encima: 0xF0F0F0, borde: 0xCFCFCF, linea: 0x9A9A9A,
+                texto: 0x1A1A1A, tenue: 0x5C5C5C, acento, sobre_acento }
+        }
+    }
+}
+
+/// La variante del color de Windows pensada para cada fondo: más clara sobre oscuro y al revés.
+pub fn acento(oscuro: bool) -> u32 {
+    let mut p = [0u8; 32];
+    let mut n = p.len() as u32;
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, ancho("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent").as_ptr(),
+            ancho("AccentPalette").as_ptr(), RRF_RT_REG_BINARY, null_mut(), p.as_mut_ptr() as _, &mut n)
+    };
+    if r != ERROR_SUCCESS || n != 32 {
+        return if oscuro { 0x60CDFF } else { 0x005FB8 };
+    }
+    let i = if oscuro { 1 } else { 4 } * 4;
+    (p[i] as u32) << 16 | (p[i + 1] as u32) << 8 | p[i + 2] as u32
+}
+
+/// Los menús de Windows salen claros aunque el sistema esté en oscuro, salvo que se pida así.
+/// Sin documentar, pero estable desde Windows 10 1903; si faltara, quedan claros.
+pub fn menus_del_tema() {
+    unsafe {
+        let m = LoadLibraryExW(ancho("uxtheme.dll").as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if !m.is_null() {
+            if let Some(f) = GetProcAddress(m, 135 as _) {
+                std::mem::transmute::<_, unsafe extern "system" fn(i32) -> i32>(f)(1); // SetPreferredAppMode(AllowDark)
+            }
+        }
+    }
+}
 
 /// Medidas a escala 100 %.
 #[derive(Clone, Copy)]
@@ -57,24 +96,44 @@ pub enum Letra {
     Normal,
     Pequena,
     Titulo,
+    Grande,
+    Icono,
 }
 
 pub struct Dibujo {
     pub lienzo: Lienzo,
     pub escala: f32,
-    pub tema: &'static Tema,
-    fuentes: [HFONT; 3],
+    pub tema: Tema,
+    fuentes: [HFONT; 5],
 }
 
 impl Dibujo {
     pub fn nuevo(w: f32, h: f32, escala: f32) -> Option<Dibujo> {
         let lienzo = Lienzo::nuevo((w * escala) as i32, (h * escala) as i32)?;
-        let letra = |tam: f32, peso: u32| unsafe {
-            CreateFontW(-(tam * escala).round() as i32, 0, 0, 0, peso as i32, 0, 0, 0, DEFAULT_CHARSET as u32,
-                0, 0, CLEARTYPE_QUALITY as u32, 0, ancho("Segoe UI").as_ptr())
+        // La primera familia que exista: las nuevas son de Windows 11
+        let letra = |tam: f32, peso: u32, familias: [&str; 2]| unsafe {
+            let crear = |f: &str| CreateFontW(-(tam * escala).round() as i32, 0, 0, 0, peso as i32, 0, 0, 0, DEFAULT_CHARSET as u32,
+                0, 0, CLEARTYPE_QUALITY as u32, 0, ancho(f).as_ptr());
+            let f = crear(familias[0]);
+            let previa = SelectObject(lienzo.dc, f);
+            let mut real = [0u16; 64];
+            let n = GetTextFaceW(lienzo.dc, 64, real.as_mut_ptr());
+            SelectObject(lienzo.dc, previa);
+            if String::from_utf16_lossy(&real[..(n.max(1) - 1) as usize]).starts_with(familias[0]) {
+                return f;
+            }
+            DeleteObject(f);
+            crear(familias[1])
         };
-        let fuentes = [letra(13.0, FW_NORMAL), letra(12.0, FW_SEMIBOLD), letra(14.0, FW_SEMIBOLD)];
-        Some(Dibujo { lienzo, escala, tema: if tema_oscuro() { &OSCURO } else { &CLARO }, fuentes })
+        let (texto, titular) = (["Segoe UI Variable Text", "Segoe UI"], ["Segoe UI Variable Display", "Segoe UI"]);
+        let fuentes = [
+            letra(14.0, FW_NORMAL, texto),
+            letra(12.0, FW_NORMAL, ["Segoe UI Variable Small", "Segoe UI"]),
+            letra(14.0, FW_SEMIBOLD, texto),
+            letra(28.0, FW_SEMIBOLD, titular),
+            letra(12.0, FW_NORMAL, ["Segoe Fluent Icons", "Segoe MDL2 Assets"]),
+        ];
+        Some(Dibujo { lienzo, escala, tema: Tema::actual(), fuentes })
     }
 
     /// Rectángulo de esquinas redondeadas con bordes suavizados.
@@ -143,14 +202,21 @@ impl Dibujo {
         (if w.is_some() { r.bottom } else { r.right }) as f32 / self.escala
     }
 
+    /// Caja con borde de un píxel.
+    pub fn control(&mut self, z: Zona, radio: f32, fondo: u32, borde: u32) {
+        let g = 1.0f32.max(self.escala.round()) / self.escala;
+        self.caja(z, radio, borde);
+        self.caja(Zona { x: z.x + g, y: z.y + g, w: z.w - 2.0 * g, h: z.h - 2.0 * g }, radio - g, fondo);
+    }
+
     pub fn boton(&mut self, z: Zona, t: &str, destacado: bool, encima: bool) {
-        let tema = self.tema;
-        let (fondo, color) = match (destacado, encima) {
-            (true, _) => (tema.acento, tema.sobre_acento),
-            (false, true) => (tema.encima, tema.texto),
-            _ => (tema.control, tema.texto),
-        };
-        self.caja(z, 6.0, fondo);
+        let c = self.tema;
+        if destacado {
+            self.caja(z, 4.0, c.acento);
+        } else {
+            self.control(z, 4.0, if encima { c.encima } else { c.control }, c.borde);
+        }
+        let color = if destacado { c.sobre_acento } else { c.texto };
         self.texto(z, t, Letra::Normal, color, Alineado::Centro);
     }
 
@@ -169,7 +235,7 @@ impl Dibujo {
 
     /// Barra de título y borde del color de la app.
     pub fn marco(&self, hwnd: HWND) {
-        let (o, c, redondo) = (std::ptr::eq(self.tema, &OSCURO) as BOOL, bgr(self.tema.fondo), 2);
+        let (o, c, redondo) = (self.tema.oscuro as BOOL, bgr(self.tema.fondo), 2);
         unsafe {
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &o as *const _ as _, 4);
             DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR as u32, &c as *const _ as _, 4);
@@ -186,7 +252,7 @@ impl Drop for Dibujo {
     }
 }
 
-fn bgr(c: u32) -> COLORREF {
+pub fn bgr(c: u32) -> COLORREF {
     (c & 0xFF) << 16 | c & 0xFF00 | c >> 16
 }
 

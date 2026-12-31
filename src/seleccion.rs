@@ -13,7 +13,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const CLASE: &str = "CapturaSeleccion";
-const COLOR: COLORREF = 0x00FF_A030; // 0x00BBGGRR
 const UMBRAL_CLIC: i32 = 4;
 const LUPA_PIXELES: i32 = 15;
 const LUPA_ZOOM: i32 = 10;
@@ -32,6 +31,7 @@ struct Estado<'a> {
     /// Escala de Windows: 1 = 100 %, 2 = 200 %...
     escala: i32,
     fuente: HFONT,
+    color: COLORREF,
 }
 
 impl Estado<'_> {
@@ -81,7 +81,7 @@ impl Estado<'_> {
     /// una sola vez, así que no parpadea ni hace falta una copia intermedia.
     unsafe fn dibujar(&self, dc: HDC, zona: &RECT) {
         let e = self.escala;
-        let pincel = CreateSolidBrush(COLOR);
+        let pincel = CreateSolidBrush(self.color);
         if self.lupa {
             let (r, c, m, z) = (self.marco_lupa(), self.cursor, LUPA_PIXELES / 2, LUPA_ZOOM * e);
             let lado = LUPA_PIXELES * z;
@@ -223,6 +223,8 @@ pub fn elegir(vx: i32, vy: i32, original: &mut Lienzo, cfg: &Config, t0: Instant
             pintado: false,
             escala: 1,
             fuente: null_mut(),
+            // Sobre cualquier captura se ve mejor la variante clara
+            color: crate::dibujo::bgr(crate::dibujo::acento(true)),
         };
         let clase = ancho(CLASE);
         let mut wc: WNDCLASSW = std::mem::zeroed();

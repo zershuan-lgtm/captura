@@ -19,6 +19,7 @@ pub fn fijar(ingles: Option<bool>) {
     INGLES.store(ingles.unwrap_or_else(|| !espanol()), Relaxed);
 }
 
+#[derive(Clone, Copy)]
 pub struct Texto(&'static str, &'static str);
 
 impl Texto {
@@ -76,50 +77,52 @@ textos! {
     }
     ajuste {
         TITULO_AJUSTES: "Ajustes de Captura", "Captura settings";
-        S_SELECCION: "Mientras seleccionas", "While you select";
-        TECLA: "Capturar con esta tecla", "Capture with this key";
+        TECLA: "Capturar con", "Capture with";
+        CLIC_TECLA: "Haz clic para cambiar la tecla", "Click to change the key";
+        ESC_TECLA: "Esc para dejar la anterior", "Esc to keep the current one";
         TECLA_OCUPADA: "Otro programa usa esa tecla", "Another program uses that key";
+        IMPR_PANT: "Impr Pant", "Print Screen";
+        SELECCION: "Al seleccionar", "While selecting";
         LUPA: "Ampliar la zona del cursor", "Magnify the area under the cursor";
         OSCURECER: "Oscurecer la pantalla", "Dim the screen";
-        S_SONIDO: "Sonido al capturar", "Sound when you capture";
         SONIDO: "Sonido", "Sound";
         VOLUMEN: "Volumen", "Volume";
-        S_DESPUES: "Después de capturar", "After you capture";
-        PORTAPAPELES: "Copiar la captura al portapapeles", "Copy the capture to the clipboard";
+        PORTAPAPELES: "Portapapeles", "Clipboard";
+        COPIAR: "Copiar cada captura", "Copy every capture";
         CARPETA: "Guardar en", "Save to";
-        SUBCARPETAS: "Crear subcarpetas", "Create subfolders";
+        SUBCARPETAS: "Subcarpetas", "Subfolders";
         NOMBRE: "Nombre", "Name";
-        EJEMPLO: "Ejemplo de nombre", "Example name";
-        FORMATO: "Guardar como", "Save as";
-        CALIDAD_WEBP: "Calidad de WebP", "WebP quality";
-        CALIDAD_JXL: "Calidad de JPEG XL", "JPEG XL quality";
-        S_GENERAL: "General", "General";
+        FORMATO: "Formato y calidad", "Format and quality";
         IDIOMA: "Idioma", "Language";
-        INICIO: "Abrir Captura al iniciar Windows", "Open Captura when Windows starts";
-        INSTALAR: "Añadir Captura al menú Inicio", "Add Captura to the Start menu";
-        VERSION: "Versión {}", "Version {}";
+        INICIO: "Inicio", "Startup";
+        ABRIR_INICIO: "Abrir Captura al iniciar Windows", "Open Captura when Windows starts";
+        MENU_INICIO: "Menú Inicio", "Start menu";
+        ETIQUETA_VERSION: "Versión", "Version";
     }
     opcion {
         NINGUNO: "Ninguno", "None";
+        OBTURADOR: "Obturador", "Shutter";
+        INTERRUPTOR: "Interruptor", "Switch";
+        MADERA: "Madera", "Wood";
         PIEDRA: "Piedra", "Stone";
-        CLIC: "Clic", "Click";
         GOTA: "Gota", "Drop";
         VIDRIO: "Vidrio", "Glass";
-        CADA_MES: "Cada mes", "Monthly";
-        CADA_DIA: "Cada día", "Daily";
+        CADA_MES: "Una por mes", "One per month";
+        CADA_DIA: "Una por día", "One per day";
         NINGUNA: "Ninguna", "None";
+        A_MEDIDA: "A medida", "Custom";
         POR_FECHA: "Fecha", "Date";
-        POR_PROGRAMA: "Programa", "Program";
-        POR_NUMERO: "Número", "Number";
+        POR_PROGRAMA: "Fecha y programa", "Date and program";
+        POR_NUMERO: "Fecha y número", "Date and number";
         AL_AZAR: "Al azar", "Random";
         // Nombre de archivo cuando no hay ningún programa debajo
         PANTALLA: "pantalla", "screen";
     }
     notificacion {
         ICONO: "Captura: clic para capturar", "Captura: click to capture";
-        AL_DIA: "Tienes la última versión", "You have the latest version";
-        DISPONIBLE: "Versión {} disponible", "Version {} available";
-        INSTALADA: "Versión {} instalada", "Version {} installed";
+        AL_DIA: "{}, la última", "{}, the latest";
+        DISPONIBLE: "{} disponible", "{} available";
+        INSTALADA: "{} recién instalada", "{} just installed";
     }
     titulo {
         E_TECLA: "No se puede usar {}", "{} can't be used";

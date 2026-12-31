@@ -244,7 +244,7 @@ pub fn aplicar_config(hwnd: HWND, avisos: bool) {
         if RegisterHotKey(hwnd, ID_TECLA, c.mods | MOD_NOREPEAT, c.tecla) != 0 {
             aviso::quitar(M_TECLA);
         } else {
-            let tecla = config::texto_tecla(c.mods, c.tecla).unwrap_or_default();
+            let tecla = config::tecla_visible(c.mods, c.tecla);
             errores.push(Aviso::nuevo(textos::E_TECLA.con(tecla), textos::C_TECLA.t(), textos::CAMBIAR_TECLA, M_TECLA));
         }
     }
@@ -437,6 +437,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
 fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        dibujo::menus_del_tema();
         if instalar::orden() {
             return;
         }

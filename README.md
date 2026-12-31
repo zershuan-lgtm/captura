@@ -53,5 +53,5 @@ Compilar: hacen falta Rust (`stable-x86_64-pc-windows-gnu`) y MinGW-w64. `compil
 
 ## Créditos
 
-Sonidos sintetizados desde cero con `herramientas/sonidos.py`, sin muestras (14-22 KB cada uno). Usa [libwebp](https://chromium.googlesource.com/webm/libwebp) y el `cjxl` de
+Los sonidos son grabaciones reales de [BigSoundBank](https://bigsoundbank.com) (Joseph Sardin, CC0), montadas con `herramientas/sonidos.py`: dos o tres tomas de cada objeto, guardadas sin pérdida (8-17 KB cada una). Usa [libwebp](https://chromium.googlesource.com/webm/libwebp) y el `cjxl` de
 [libjxl](https://github.com/libjxl/libjxl).

@@ -27,8 +27,8 @@ jxl_esfuerzo = 4
 portapapeles = si
 lupa = si
 
-# Sound when you capture: piedra (stone), clic (click), gota (drop), vidrio (glass) or ninguno (none). Volume 0-100.
-sonido = piedra
+# Sound when you capture: obturador (shutter), clic (switch), madera (wood), piedra (stone), gota (drop), vidrio (glass) or ninguno (none). Volume 0-100.
+sonido = obturador
 volumen = 50
 
 # How much the screen dims while you select, 0-90

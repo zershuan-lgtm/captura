@@ -164,7 +164,7 @@ fn crear(principal: HWND, aviso: Aviso, cerrar: &'static str) {
 impl Ventana {
     fn pintar(&mut self) {
         let (tema, h) = (self.d.tema, self.d.lienzo.h as f32 / self.d.escala);
-        self.d.caja(Zona { x: -1.0, y: -1.0, w: ANCHO + 2.0, h: h + 2.0 }, 0.0, tema.tarjeta);
+        self.d.caja(Zona { x: -1.0, y: -1.0, w: ANCHO + 2.0, h: h + 2.0 }, 0.0, tema.fondo);
         let w = ANCHO - 2.0 * MARGEN;
         self.d.texto(Zona { x: MARGEN, y: MARGEN, w, h: 20.0 }, &self.aviso.titulo, Letra::Titulo, tema.texto, Alineado::Izquierda);
         let y = MARGEN + 26.0;

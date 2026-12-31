@@ -183,6 +183,11 @@ pub fn texto_tecla(mods: u32, vk: u32) -> Option<String> {
     Some(s + &tecla)
 }
 
+/// La tecla como se la llama en el teclado, no como se escribe en config.txt.
+pub fn tecla_visible(mods: u32, vk: u32) -> String {
+    texto_tecla(mods, vk).unwrap_or_default().replace("ImprPant", textos::IMPR_PANT.t()).replace('+', " + ")
+}
+
 /// Cambia una clave en config.txt sin tocar comentarios ni el resto de líneas.
 pub fn guardar_clave(clave: &str, valor: &str) -> std::io::Result<()> {
     let texto = match std::fs::read_to_string(ruta()) {
