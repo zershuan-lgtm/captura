@@ -1,9 +1,12 @@
-# Configuración de Captura. Tras editarla: clic derecho en el icono > Recargar configuración.
+# Ajustes de Captura. Al terminar de editarlos: clic derecho en el icono > Recargar ajustes.
 
-# Ejemplos: ImprPant, F9, Ctrl+Shift+S
+# Idioma: es, en o auto (el de Windows)
+idioma = auto
+
+# Tecla para capturar. Ejemplos: ImprPant, F9, Ctrl+Shift+S
 tecla = ImprPant
 
-# Dónde se guarda. Fechas: %y año, %mo mes, %d día, %h hora, %mi minuto, %s segundo.
+# Dónde se guarda cada captura. Fechas: %y año, %mo mes, %d día, %h hora, %mi minuto, %s segundo.
 # %ra{10} = 10 caracteres aleatorios. Para una carpeta por día: subcarpeta = %y-%mo\%d
 carpeta = %USERPROFILE%\Pictures\Screenshots
 subcarpeta = %y-%mo
@@ -14,12 +17,13 @@ nombre = %y-%mo-%d %h.%mi.%s
 # webp, jxl, o los dos separados por coma: webp, jxl
 formatos = webp
 
-# Calidad 0-100. Esfuerzo: más alto = archivo más pequeño pero más lento (webp 0-6, jxl 1-9).
+# Calidad: 0-100. Esfuerzo: más alto = archivo más pequeño pero más lento (webp 0-6, jxl 1-9).
 webp_calidad = 75
 webp_esfuerzo = 4
 jxl_calidad = 90
 jxl_esfuerzo = 4
 
+# Copiar cada captura al portapapeles y ampliar la zona del cursor: si o no
 portapapeles = si
 lupa = si
 

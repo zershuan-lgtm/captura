@@ -3,6 +3,8 @@
 
 use crate::actualizar::VERSION;
 use crate::ajustes::{metodo, Obj};
+use crate::aviso::{self, Aviso};
+use crate::textos::{self, causa};
 use crate::{ancho, CLAVE_RUN, M_SALIR};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -26,7 +28,7 @@ const EXE: &str = "captura.exe";
 const ACOMPANANTES: [&str; 2] = ["cjxl.exe", "LICENSE.libjxl"];
 
 fn variable(v: &str) -> Result<PathBuf, String> {
-    std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute()).ok_or(format!("Falta la variable {v}"))
+    std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute()).ok_or_else(|| textos::C_FALTA_CARPETA.t().into())
 }
 
 fn carpeta() -> Result<PathBuf, String> {
@@ -48,13 +50,13 @@ pub fn instalada() -> bool {
 
 /// Instala o repara, y abre la copia instalada. Quien llama debe cerrarse después.
 pub fn instalar() -> Result<(), String> {
-    let origen = std::env::current_exe().map_err(|e| e.to_string())?;
+    let origen = std::env::current_exe().map_err(|e| causa(&e))?;
     let dir = carpeta()?;
     let exe = dir.join(EXE);
     cerrar_abierta()?;
     if !misma(&origen, &exe) {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let copiar = |de: &Path, a: &Path| std::fs::copy(de, a).map(|_| ()).map_err(|e| format!("{}: {e}", a.display()));
+        std::fs::create_dir_all(&dir).map_err(|e| causa(&e))?;
+        let copiar = |de: &Path, a: &Path| std::fs::copy(de, a).map(|_| ()).map_err(|e| causa(&e));
         copiar(&origen, &exe)?;
         for n in ACOMPANANTES {
             let de = origen.with_file_name(n);
@@ -73,7 +75,7 @@ pub fn instalar() -> Result<(), String> {
     if crate::inicia_con_windows() {
         escribir(CLAVE_RUN, "Captura", &format!("\"{}\"", exe.display()))?;
     }
-    Command::new(&exe).arg(INSTALADO).spawn().map(|_| ()).map_err(|e| e.to_string())
+    Command::new(&exe).arg(INSTALADO).spawn().map(|_| ()).map_err(|e| causa(&e))
 }
 
 /// Mantiene al día la versión que muestra Windows después de actualizar.
@@ -110,7 +112,7 @@ fn escribir(clave: &str, nombre: &str, valor: &str) -> Result<(), String> {
     let r = unsafe {
         RegSetKeyValueW(HKEY_CURRENT_USER, ancho(clave).as_ptr(), ancho(nombre).as_ptr(), REG_SZ, v.as_ptr() as _, v.len() as u32 * 2)
     };
-    if r == ERROR_SUCCESS { Ok(()) } else { Err(format!("No se pudo escribir en el registro ({r})")) }
+    if r == ERROR_SUCCESS { Ok(()) } else { Err(textos::C_REGISTRO.con(r)) }
 }
 
 /// Quita lo que puso `instalar`. Las capturas no se tocan.
@@ -131,7 +133,7 @@ pub fn desinstalar() -> Result<(), String> {
         // Un .exe no puede borrarse a sí mismo: lo hace cmd cuando este proceso ya terminó
         let orden = format!("/d /c \"ping -n 3 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"\"", exe.display(), dir.display());
         Command::new("cmd.exe").raw_arg(orden).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW)
-            .spawn().map(|_| ()).map_err(|e| e.to_string())
+            .spawn().map(|_| ()).map_err(|e| causa(&e))
     } else {
         let _ = std::fs::remove_file(exe);
         let _ = std::fs::remove_dir(dir);
@@ -152,7 +154,7 @@ fn cerrar_abierta() -> Result<(), String> {
         PostMessageW(otra, WM_COMMAND, M_SALIR, 0);
         let r = if p.is_null() { WAIT_FAILED } else { WaitForSingleObject(p, 10_000) };
         CloseHandle(p);
-        if r == WAIT_OBJECT_0 { Ok(()) } else { Err("Captura sigue abierta; ciérrala e inténtalo de nuevo".into()) }
+        if r == WAIT_OBJECT_0 { Ok(()) } else { Err(textos::C_ABIERTA.t().into()) }
     }
 }
 
@@ -165,7 +167,7 @@ fn crear_acceso(exe: &Path, lnk: &Path) -> Result<(), String> {
     type Texto = unsafe extern "system" fn(Obj, *const u16) -> i32;
     type Soltar = unsafe extern "system" fn(Obj) -> u32;
     if let Some(d) = lnk.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(d).map_err(|e| causa(&e))?;
     }
     let texto = |p: &Path| ancho(&p.display().to_string());
     unsafe {
@@ -175,7 +177,7 @@ fn crear_acceso(exe: &Path, lnk: &Path) -> Result<(), String> {
         if r >= 0 {
             como::<_, Texto>(metodo(l, 20))(l, texto(exe).as_ptr()); // SetPath
             como::<_, Texto>(metodo(l, 9))(l, texto(exe.parent().unwrap_or(exe)).as_ptr()); // SetWorkingDirectory
-            como::<_, Texto>(metodo(l, 7))(l, ancho("Capturar una región de la pantalla").as_ptr()); // SetDescription
+            como::<_, Texto>(metodo(l, 7))(l, ancho(textos::DESCRIPCION.t()).as_ptr()); // SetDescription
             let mut f: Obj = null_mut();
             r = como::<_, unsafe extern "system" fn(Obj, *const GUID, *mut Obj) -> i32>(metodo(l, 0))(l, &IID_ARCHIVO, &mut f);
             if r >= 0 {
@@ -187,33 +189,35 @@ fn crear_acceso(exe: &Path, lnk: &Path) -> Result<(), String> {
         if com {
             CoUninitialize();
         }
-        if r >= 0 { Ok(()) } else { Err(format!("No se pudo crear el acceso del menú Inicio (0x{r:08X})")) }
+        if r >= 0 { Ok(()) } else { Err(textos::C_ACCESO.con(format!("0x{r:08X}"))) }
     }
 }
 
 /// Órdenes de línea de comandos. Devuelve true si había una y ya se atendió.
 pub fn orden() -> bool {
     let hay = |x: &str| std::env::args().any(|a| a == x);
-    let silencio = hay(SILENCIO);
-    let mensaje = |t: &str, tipo| unsafe {
-        MessageBoxW(null_mut(), ancho(t).as_ptr(), ancho("Captura").as_ptr(), tipo | MB_SETFOREGROUND)
-    };
-    let r = if hay(INSTALAR) {
-        instalar()
-    } else if hay(DESINSTALAR) {
-        if !silencio && mensaje("¿Desinstalar Captura?\n\nSe borrará el programa y sus ajustes. Tus capturas no se tocan.",
-            MB_YESNO | MB_ICONQUESTION) != IDYES {
-            return true;
-        }
-        desinstalar()
-    } else {
+    let (instala, desinstala, silencio) = (hay(INSTALAR), hay(DESINSTALAR), hay(SILENCIO));
+    if !instala && !desinstala {
         return false;
-    };
-    if let Err(e) = r {
-        if !silencio {
-            mensaje(&e, MB_ICONWARNING);
+    }
+    // El idioma elegido, sin crear config.txt si no lo hay
+    textos::fijar(None);
+    if crate::config::ruta().exists() {
+        crate::config::cargar();
+    }
+    let pregunta = Aviso::nuevo(textos::P_DESINSTALAR.t(), textos::C_DESINSTALAR.t(), textos::DESINSTALAR_CAPTURA, 0);
+    if !instala && !silencio && !aviso::preguntar(pregunta, textos::CONSERVAR_CAPTURA) {
+        return true;
+    }
+    while let Err(e) = if instala { instalar() } else { desinstalar() } {
+        let (titulo, boton) = if instala {
+            (textos::E_INSTALAR, textos::REPETIR_INSTALACION)
+        } else {
+            (textos::E_DESINSTALAR, textos::REPETIR_DESINSTALACION)
+        };
+        if silencio || !aviso::preguntar(Aviso::nuevo(titulo.t(), e, boton, 0), textos::CERRAR_AVISO) {
+            std::process::exit(1);
         }
-        std::process::exit(1);
     }
     true
 }

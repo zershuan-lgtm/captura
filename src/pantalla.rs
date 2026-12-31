@@ -154,7 +154,7 @@ pub fn programa(vx: i32, vy: i32, l: &Lienzo, r: RECT) -> String {
 fn limpiar(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*%".contains(*c)).take(40).collect();
     let s = s.trim_matches([' ', '.']);
-    if s.is_empty() { "pantalla".into() } else { s.to_string() }
+    if s.is_empty() { crate::textos::PANTALLA.t().into() } else { s.to_string() }
 }
 
 #[cfg(test)]
@@ -162,6 +162,6 @@ mod tests {
     #[test]
     fn nombres_de_programa() {
         assert_eq!(super::limpiar(" C:\\a/b*?%i. "), "Cabi");
-        assert_eq!(super::limpiar("..."), "pantalla");
+        assert_eq!(super::limpiar("..."), crate::textos::PANTALLA.t());
     }
 }

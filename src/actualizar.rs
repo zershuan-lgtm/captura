@@ -1,6 +1,7 @@
 //! Busca e instala versiones nuevas desde las releases de GitHub.
 //! Solo se conecta cuando el usuario pulsa el botón.
 
+use crate::textos::{self, causa};
 use crate::{ancho, WM_ACTUALIZACION};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
@@ -28,35 +29,36 @@ pub enum Estado {
     Instalando,
     Reiniciar,
     Actualizado,
-    Error(String),
+    /// Con `nueva`, lo que falló fue instalarla.
+    Fallo { causa: String, nueva: Option<Nueva> },
 }
 
-fn en_segundo_plano(hwnd: HWND, f: impl FnOnce() -> Result<Estado, String> + Send + 'static) {
+fn en_segundo_plano(hwnd: HWND, nueva: Option<Nueva>, f: impl FnOnce() -> Result<Estado, String> + Send + 'static) {
     let destino = hwnd as usize;
     std::thread::spawn(move || {
-        let e = Box::into_raw(Box::new(f().unwrap_or_else(Estado::Error)));
+        let e = Box::into_raw(Box::new(f().unwrap_or_else(|causa| Estado::Fallo { causa, nueva })));
         unsafe { PostMessageW(destino as HWND, WM_ACTUALIZACION, 0, e as LPARAM) };
     });
 }
 
 pub fn buscar(hwnd: HWND) {
-    en_segundo_plano(hwnd, || {
+    en_segundo_plano(hwnd, None, || {
         let d = bajar(&format!("/{REPO}/releases/latest/download/version.txt"))?;
-        let n = leer_version(&String::from_utf8_lossy(&d)).ok_or("Respuesta no válida")?;
+        let n = leer_version(&String::from_utf8_lossy(&d)).ok_or(textos::C_RESPUESTA.t())?;
         Ok(if numeros(&n.version) > numeros(VERSION) { Estado::Hay(n) } else { Estado::AlDia })
     });
 }
 
 pub fn instalar(hwnd: HWND, n: Nueva) {
-    en_segundo_plano(hwnd, move || {
+    en_segundo_plano(hwnd, Some(n.clone()), move || {
         let d = bajar(&format!("/{REPO}/releases/download/v{}/captura.exe", n.version))?;
         if sha256(&d) != n.sha256 {
-            return Err("La descarga no coincide con su huella; no se instaló".into());
+            return Err(textos::C_HUELLA.t().into());
         }
         // Un .exe en uso no se puede sobrescribir, pero sí renombrar
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe().map_err(|e| causa(&e))?;
         let (nuevo, anterior) = (exe.with_extension("nuevo"), exe.with_extension("anterior"));
-        let fallo = |e: std::io::Error| format!("No se pudo instalar: {e}");
+        let fallo = |e: std::io::Error| causa(&e);
         std::fs::write(&nuevo, &d).map_err(fallo)?;
         std::fs::rename(&exe, &anterior).map_err(fallo)?;
         if let Err(e) = std::fs::rename(&nuevo, &exe) {
@@ -116,7 +118,7 @@ impl Drop for Http {
 
 /// GET por HTTPS a github.com, siguiendo redirecciones.
 fn bajar(ruta: &str) -> Result<Vec<u8>, String> {
-    let sin_red = || "No se pudo conectar con GitHub".to_string();
+    let sin_red = || textos::C_CONEXION.t().to_string();
     let abrir = |h: *mut core::ffi::c_void| if h.is_null() { Err(sin_red()) } else { Ok(Http(h)) };
     unsafe {
         let s = abrir(WinHttpOpen(ancho("Captura").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0))?;
@@ -129,20 +131,20 @@ fn bajar(ruta: &str) -> Result<Vec<u8>, String> {
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null(),
             &mut codigo as *mut _ as _, &mut tam, null_mut());
         if codigo != 200 {
-            return Err(format!("GitHub respondió {codigo}"));
+            return Err(textos::C_GITHUB.con(codigo));
         }
         let (mut datos, mut trozo) = (Vec::new(), vec![0u8; 64 << 10]);
         loop {
             let mut n = 0;
             if WinHttpReadData(r.0, trozo.as_mut_ptr() as _, trozo.len() as u32, &mut n) == 0 {
-                return Err("Se cortó la descarga".into());
+                return Err(textos::C_CORTE.t().into());
             }
             if n == 0 {
                 return Ok(datos);
             }
             datos.extend_from_slice(&trozo[..n as usize]);
             if datos.len() > MAXIMO {
-                return Err("Descarga demasiado grande".into());
+                return Err(textos::C_RESPUESTA.t().into());
             }
         }
     }

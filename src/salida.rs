@@ -1,5 +1,8 @@
 //! Qué se hace con la imagen: portapapeles y archivos.
 
+use crate::aviso::Aviso;
+use crate::textos::{self, causa};
+use crate::{M_AJUSTES, M_DESCARGAS, M_GUARDAR};
 use crate::config::{contador, expandir_patron, Config};
 use crate::pantalla::Imagen;
 use std::io::Write;
@@ -24,9 +27,9 @@ pub fn copiar(img: &Imagen, ventana: HWND) -> Result<(), String> {
     let (w, h) = (img.w as usize, img.h as usize);
     let fila = (w * 3 + 3) & !3;
     unsafe {
-        let mem = GlobalAlloc(GMEM_MOVEABLE, cab + fila * h);
+        let mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, cab + fila * h);
         if mem.is_null() {
-            return Err("Sin memoria para el portapapeles".into());
+            return Err(textos::C_MEMORIA.t().into());
         }
         let p = GlobalLock(mem) as *mut u8;
         let mut bi: BITMAPINFOHEADER = std::mem::zeroed();
@@ -37,14 +40,20 @@ pub fn copiar(img: &Imagen, ventana: HWND) -> Result<(), String> {
         bi.biBitCount = 24;
         bi.biSizeImage = (fila * h) as u32;
         std::ptr::write_unaligned(p as *mut BITMAPINFOHEADER, bi);
-        std::ptr::write_bytes(p.add(cab), 0, fila * h);
         let destino = std::slice::from_raw_parts_mut(p.add(cab), fila * h);
         // Las filas de un DIB van de abajo arriba
-        for (d, o) in destino.chunks_exact_mut(fila).rev().zip(img.bgrx.chunks_exact(w * 4)) {
-            for (d, o) in d.chunks_exact_mut(3).zip(o.chunks_exact(4)) {
-                d.copy_from_slice(&o[..3]);
+        let filas = h.div_ceil(4); // por hilo
+        std::thread::scope(|s| {
+            for (d, o) in destino.rchunks_mut(fila * filas).zip(img.bgrx.chunks(w * 4 * filas)) {
+                s.spawn(move || {
+                    for (d, o) in d.chunks_exact_mut(fila).rev().zip(o.chunks_exact(w * 4)) {
+                        for (d, o) in d.chunks_exact_mut(3).zip(o.chunks_exact(4)) {
+                            d.copy_from_slice(&o[..3]);
+                        }
+                    }
+                });
             }
-        }
+        });
         GlobalUnlock(mem);
         // Otro programa puede tenerlo abierto un instante
         for _ in 0..20 {
@@ -61,28 +70,37 @@ pub fn copiar(img: &Imagen, ventana: HWND) -> Result<(), String> {
         }
         GlobalFree(mem);
     }
-    Err("No se pudo copiar al portapapeles".into())
+    Err(textos::C_PORTAPAPELES.t().into())
 }
 
 /// Guarda en cada formato activado. Un formato que falla no impide el otro.
-pub fn guardar(img: &Imagen, cfg: &Config, programa: &str) -> Result<(), String> {
+/// Un aviso con la orden M_GUARDAR significa que no quedó ningún archivo.
+pub fn guardar(img: &Imagen, cfg: &Config, programa: &str) -> Result<(), Aviso> {
+    let nada = |causa: String| Aviso::nuevo(textos::E_GUARDAR.t(), causa, textos::ELEGIR_CARPETA, M_GUARDAR);
     let carpeta = Path::new(&cfg.carpeta).join(expandir_patron(&cfg.subcarpeta, programa));
-    std::fs::create_dir_all(&carpeta).map_err(|e| format!("{}: {e}", carpeta.display()))?;
+    std::fs::create_dir_all(&carpeta).map_err(|e| nada(causa(&e)))?;
     let base = nombre_libre(&carpeta, &expandir_patron(&cfg.nombre, programa));
-    let con_ext = |x: &str| PathBuf::from(format!("{}.{x}", base.display()));
-    let mut errores = Vec::new();
-    if cfg.webp {
-        if let Err(e) = webp(img, cfg).and_then(|d| escribir(&con_ext("webp"), &d)) {
-            errores.push(e);
-        }
-    }
-    if cfg.jxl {
-        if let Err(e) = jxl(img, cfg).and_then(|d| escribir(&con_ext("jxl"), &d)) {
-            errores.push(e);
-        }
-    }
+    let en = |x: &str, datos: Result<Vec<u8>, String>| {
+        datos.and_then(|d| escribir(&PathBuf::from(format!("{}.{x}", base.display())), &d))
+    };
+    let r_jxl = cfg.jxl.then(|| en("jxl", jxl(img, cfg)));
+    // Si falla un formato y no hay otro, se usa el otro: mejor eso que perder la captura
+    let r_webp = (cfg.webp || matches!(r_jxl, Some(Err(_)))).then(|| en("webp", webp(img, cfg)));
+    let r_jxl = r_jxl.or_else(|| matches!(r_webp, Some(Err(_))).then(|| en("jxl", jxl(img, cfg))));
     RESERVADOS.lock().unwrap().retain(|r| *r != base);
-    if errores.is_empty() { Ok(()) } else { Err(errores.join("\n")) }
+
+    let a_medias = |fallo: &str, bueno: &str, causa: String| {
+        let falta = causa == textos::C_CJXL_FALTA.t();
+        let (boton, orden) = if falta { (textos::ABRIR_DESCARGAS, M_DESCARGAS) } else { (textos::CAMBIAR_FORMATO, M_AJUSTES) };
+        Aviso::nuevo(textos::E_FORMATO.con(fallo), format!("{} {causa}", textos::C_OTRO_FORMATO.con(bueno)), boton, orden)
+    };
+    match (r_webp, r_jxl) {
+        (Some(Err(e)), Some(Ok(()))) => Err(a_medias("WebP", "JPEG XL", e)),
+        (Some(Ok(())), Some(Err(e))) => Err(a_medias("JPEG XL", "WebP", e)),
+        // Si solo se pidió JPEG XL, su causa es la que importa
+        (Some(Err(w)), Some(Err(j))) => Err(nada(if cfg.webp { w } else { j })),
+        _ => Ok(()),
+    }
 }
 
 /// Elige un nombre que no exista y lo reserva hasta que la captura esté guardada.
@@ -119,9 +137,14 @@ fn ultimo(carpeta: &Path, antes: &str) -> u64 {
 
 fn escribir(ruta: &Path, datos: &[u8]) -> Result<(), String> {
     // create_new: nunca pisa un archivo existente
-    std::fs::File::create_new(ruta)
-        .and_then(|mut f| f.write_all(datos))
-        .map_err(|e| format!("{}: {e}", ruta.display()))
+    let r = std::fs::File::create_new(ruta).and_then(|mut f| {
+        f.write_all(datos).inspect_err(|_| {
+            // Disco lleno, por ejemplo: no dejar una imagen a medias
+            drop(f);
+            let _ = std::fs::remove_file(ruta);
+        })
+    });
+    r.map_err(|e| causa(&e))
 }
 
 pub fn webp(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
@@ -130,7 +153,7 @@ pub fn webp(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
         let mut c: WebPConfig = std::mem::zeroed();
         let mut pic: WebPPicture = std::mem::zeroed();
         if !WebPInitConfig(&mut c) || !WebPPictureInit(&mut pic) {
-            return Err("WebP: versión incompatible".into());
+            return Err(textos::C_WEBP.con(0));
         }
         c.quality = cfg.webp_calidad;
         c.method = cfg.webp_esfuerzo;
@@ -145,7 +168,11 @@ pub fn webp(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
         let r = if ok {
             Ok(std::slice::from_raw_parts(salida.mem, salida.size).to_vec())
         } else {
-            Err(format!("WebP: error {:?} ({}x{}, máximo 16383 por lado)", pic.error_code, img.w, img.h))
+            Err(if img.w > 16383 || img.h > 16383 {
+                textos::C_WEBP_TAMANO.t().into()
+            } else {
+                textos::C_WEBP.con(pic.error_code as i32)
+            })
         };
         WebPPictureFree(&mut pic);
         WebPMemoryWriterClear(&mut salida);
@@ -165,7 +192,10 @@ pub fn jxl(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("{}: {e}", exe.display()))?;
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => textos::C_CJXL_FALTA.t().into(),
+            _ => causa(&e),
+        })?;
     let mut ppm = format!("P6\n{} {}\n255\n", img.w, img.h).into_bytes();
     ppm.reserve(img.bgrx.len() / 4 * 3);
     for p in img.bgrx.chunks_exact(4) {
@@ -173,9 +203,9 @@ pub fn jxl(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
     }
     // cjxl lee toda la entrada antes de escribir, así que no hay bloqueo mutuo
     let enviado = hijo.stdin.take().unwrap().write_all(&ppm);
-    let r = hijo.wait_with_output().map_err(|e| format!("cjxl: {e}"))?;
+    let r = hijo.wait_with_output().map_err(|e| causa(&e))?;
     if enviado.is_err() || !r.status.success() || r.stdout.is_empty() {
-        return Err(format!("cjxl falló ({})", r.status));
+        return Err(textos::C_CJXL.t().into());
     }
     Ok(r.stdout)
 }

@@ -16,12 +16,14 @@ Un ejecutable de 1,3 MB, sin dependencias y con unos pocos MB de memoria en repo
 
 - **Arrastrar**: captura la región. **Clic**: captura la ventana bajo el cursor. **Esc o clic derecho**: cancela.
 - **Icono de la bandeja**: clic izquierdo captura; clic derecho abre el menú con los ajustes.
+- La copia al portapapeles se puede desactivar en los ajustes; el archivo se guarda siempre.
 - Formatos: WebP y JPEG XL. Este último necesita `cjxl.exe` junto a `captura.exe` (viene en el zip).
 - **Nombre de los archivos**, a elegir en los ajustes. Los tres primeros se ordenan solos por fecha:
   - Fecha: `2026-12-30 15.42.07.webp`
   - Programa: `2026-12-30 15.42.07 chrome.webp`, para buscar por programa
   - Número: `2026-12-30 001.webp`, empieza de nuevo cada día
   - Azar: `k3VbT9xQ2m.webp`, no revela cuándo se hizo
+- **Idioma**: español o inglés, en los ajustes. Al principio usa el de Windows.
 - Las opciones avanzadas (patrón del nombre a medida, esfuerzo de compresión) están en `config.txt`.
 
 Solo se conecta a internet cuando pulsas "Buscar actualizaciones".
@@ -35,6 +37,9 @@ Solo se conecta a internet cuando pulsas "Buscar actualizaciones".
 | `src/seleccion.rs` | Selector, lupa y etiqueta de tamaño |
 | `src/salida.rs` | Portapapeles, WebP y JPEG XL |
 | `src/ajustes.rs` | Ventana de ajustes |
+| `src/aviso.rs` | Avisos de error, con el botón que los resuelve |
+| `src/dibujo.rs` | Colores, texto y botones que comparten las ventanas |
+| `src/textos.rs` | Todos los textos, en español e inglés |
 | `src/sonido.rs` | Sonido de captura |
 | `src/actualizar.rs` | Actualizaciones desde GitHub |
 | `src/instalar.rs` | Instalación y desinstalación |

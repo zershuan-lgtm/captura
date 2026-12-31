@@ -1,0 +1,35 @@
+# Captura settings. When you finish editing: right-click the icon > Reload settings.
+
+# Language: es, en or auto (the Windows language)
+idioma = auto
+
+# Key to capture. Examples: ImprPant (Print Screen), F9, Ctrl+Shift+S
+tecla = ImprPant
+
+# Where each capture is saved. Dates: %y year, %mo month, %d day, %h hour, %mi minute, %s second.
+# %ra{10} = 10 random characters. For one folder per day: subcarpeta = %y-%mo\%d
+carpeta = %USERPROFILE%\Pictures\Screenshots
+subcarpeta = %y-%mo
+
+# The name also accepts %pn (captured program) and %i{3} (3-digit counter, continues from the last one in the folder).
+nombre = %y-%mo-%d %h.%mi.%s
+
+# webp, jxl, or both separated by a comma: webp, jxl
+formatos = webp
+
+# Quality: 0-100. Effort: higher = smaller file but slower (webp 0-6, jxl 1-9).
+webp_calidad = 75
+webp_esfuerzo = 4
+jxl_calidad = 90
+jxl_esfuerzo = 4
+
+# Copy each capture to the clipboard and magnify the area under the cursor: si (yes) or no
+portapapeles = si
+lupa = si
+
+# Sound when you capture: piedra (stone), clic (click), gota (drop), vidrio (glass) or ninguno (none). Volume 0-100.
+sonido = piedra
+volumen = 50
+
+# How much the screen dims while you select, 0-90
+oscurecer = 20

@@ -1,6 +1,6 @@
 [package]
 name = "captura"
-version = "0.5.0"
+version = "0.6.0"
 description = "Capturador de región mínimo para Windows"
 repository = "https://github.com/zershuan-lgtm/captura"
 edition = "2021"
@@ -11,7 +11,7 @@ libwebp-sys = { version = "0.14", features = ["sse41"] }
 [dependencies.windows-sys]
 version = "0.59"
 features = [
-  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Media_Audio",
+  "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Media_Audio",
   "Win32_Networking_WinHttp", "Win32_Security_Cryptography", "Win32_System_Com",
   "Win32_Security", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory",
   "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading",

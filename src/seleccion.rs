@@ -21,7 +21,6 @@ const LUPA_ZOOM: i32 = 10;
 struct Estado<'a> {
     original: &'a Lienzo,
     oscuro: Lienzo,
-    buffer: Lienzo,
     ventanas: Vec<RECT>,
     cursor: POINT,
     inicio: Option<POINT>,
@@ -78,35 +77,64 @@ impl Estado<'_> {
         [region, self.lupa.then(|| crecer(self.marco_lupa(), e))]
     }
 
-    unsafe fn dibujar(&self, zona: &RECT) {
-        let (dc, e) = (self.buffer.dc, self.escala);
-        let recorte = CreateRectRgnIndirect(zona);
-        SelectClipRgn(dc, recorte);
-        DeleteObject(recorte);
-        copiar_zona(dc, self.oscuro.dc, zona);
+    /// Pinta de delante hacia atrás y excluye lo ya pintado: cada píxel se escribe
+    /// una sola vez, así que no parpadea ni hace falta una copia intermedia.
+    unsafe fn dibujar(&self, dc: HDC, zona: &RECT) {
+        let e = self.escala;
         let pincel = CreateSolidBrush(COLOR);
-        if let Some(r) = self.region() {
-            FillRect(dc, &crecer(r, e), pincel);
-            copiar_zona(dc, self.original.dc, &r);
-            let previa = SelectObject(dc, self.fuente);
-            SetTextColor(dc, 0x00FF_FFFF);
-            SetBkColor(dc, 0x0020_2020);
-            let t: Vec<u16> = format!(" {} x {} ", r.right - r.left, r.bottom - r.top).encode_utf16().collect();
-            let y = if r.top >= 22 * e { r.top - 20 * e } else { r.top + 2 * e };
-            TextOutW(dc, r.left, y, t.as_ptr(), t.len() as i32);
-            SelectObject(dc, previa);
-        }
         if self.lupa {
             let (r, c, m, z) = (self.marco_lupa(), self.cursor, LUPA_PIXELES / 2, LUPA_ZOOM * e);
             let lado = LUPA_PIXELES * z;
-            FillRect(dc, &crecer(r, e), pincel);
-            FillRect(dc, &r, GetStockObject(BLACK_BRUSH) as HBRUSH);
-            StretchBlt(dc, r.left, r.top, lado, lado, self.original.dc, c.x - m, c.y - m, LUPA_PIXELES, LUPA_PIXELES, SRCCOPY);
             let (x, y) = (r.left + m * z, r.top + m * z);
-            FrameRect(dc, &RECT { left: x, top: y, right: x + z, bottom: y + z }, pincel);
+            marco(dc, RECT { left: x, top: y, right: x + z, bottom: y + z }, 1, pincel);
+            // Junto al borde de la pantalla, parte de la lupa queda fuera de la imagen
+            if c.x < m || c.y < m || c.x + m >= self.original.w || c.y + m >= self.original.h {
+                FillRect(dc, &r, GetStockObject(BLACK_BRUSH) as HBRUSH);
+            }
+            StretchBlt(dc, r.left, r.top, lado, lado, self.original.dc, c.x - m, c.y - m, LUPA_PIXELES, LUPA_PIXELES, SRCCOPY);
+            excluir(dc, &r);
+            marco(dc, crecer(r, e), e, pincel);
         }
+        if let Some(r) = self.region() {
+            let previa = SelectObject(dc, self.fuente);
+            SetTextColor(dc, 0x00FF_FFFF);
+            SetBkColor(dc, 0x0020_2020);
+            let t: Vec<u16> = format!(" {} × {} ", r.right - r.left, r.bottom - r.top).encode_utf16().collect();
+            let y = if r.top >= 22 * e { r.top - 20 * e } else { r.top + 2 * e };
+            let mut tam: SIZE = std::mem::zeroed();
+            GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut tam);
+            TextOutW(dc, r.left, y, t.as_ptr(), t.len() as i32);
+            excluir(dc, &RECT { left: r.left, top: y, right: r.left + tam.cx, bottom: y + tam.cy });
+            SelectObject(dc, previa);
+            copiar_zona(dc, self.original.dc, &comun(&r, zona));
+            excluir(dc, &r);
+            marco(dc, crecer(r, e), e, pincel);
+        }
+        copiar_zona(dc, self.oscuro.dc, zona);
         DeleteObject(pincel);
     }
+}
+
+/// Borde interior de `r`, de `g` píxeles de grosor. Queda excluido de lo que se pinte después.
+unsafe fn marco(dc: HDC, r: RECT, g: i32, pincel: HBRUSH) {
+    for lado in [
+        RECT { bottom: r.top + g, ..r },
+        RECT { top: r.bottom - g, ..r },
+        RECT { right: r.left + g, ..r },
+        RECT { left: r.right - g, ..r },
+    ] {
+        FillRect(dc, &lado, pincel);
+        excluir(dc, &lado);
+    }
+}
+
+unsafe fn excluir(dc: HDC, r: &RECT) {
+    ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+}
+
+fn comun(a: &RECT, b: &RECT) -> RECT {
+    let (left, top) = (a.left.max(b.left), a.top.max(b.top));
+    RECT { left, top, right: a.right.min(b.right).max(left), bottom: a.bottom.min(b.bottom).max(top) }
 }
 
 fn crecer(r: RECT, n: i32) -> RECT {
@@ -129,8 +157,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             let t = Instant::now();
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = BeginPaint(hwnd, &mut ps);
-            e.dibujar(&ps.rcPaint);
-            copiar_zona(dc, e.buffer.dc, &ps.rcPaint);
+            e.dibujar(dc, &ps.rcPaint);
             EndPaint(hwnd, &ps);
             crate::tiempo("pintar", t);
             if !e.pintado {
@@ -168,17 +195,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
 pub fn elegir(vx: i32, vy: i32, original: &mut Lienzo, cfg: &Config, t0: Instant) -> Option<RECT> {
     let (w, h) = (original.w, original.h);
     let mut oscuro = Lienzo::nuevo(w, h)?;
-    let factor = 256 * (100 - cfg.oscurecer) / 100;
-    for (d, o) in oscuro.pixeles().iter_mut().zip(original.pixeles().iter()) {
-        *d = ((*o as u32 * factor) >> 8) as u8;
-    }
+    let factor = (256 * (100 - cfg.oscurecer) / 100) as u16;
+    // Repartido en hilos: en 4K son 33 MB
+    let trozo = (w * h) as usize; // un cuarto de los bytes
+    std::thread::scope(|s| {
+        for (d, o) in oscuro.pixeles().chunks_mut(trozo).zip(original.pixeles().chunks(trozo)) {
+            s.spawn(move || {
+                for (d, o) in d.iter_mut().zip(o) {
+                    *d = ((*o as u16 * factor) >> 8) as u8;
+                }
+            });
+        }
+    });
     unsafe {
         let mut c: POINT = std::mem::zeroed();
         GetCursorPos(&mut c);
         let mut e = Estado {
             original,
             oscuro,
-            buffer: Lienzo::nuevo(w, h)?,
             ventanas: ventanas(vx, vy, w, h).into_iter().map(|v| v.1).collect(),
             cursor: POINT { x: (c.x - vx).clamp(0, w - 1), y: (c.y - vy).clamp(0, h - 1) },
             inicio: None,
