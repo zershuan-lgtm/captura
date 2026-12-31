@@ -17,7 +17,12 @@ Un ejecutable de 1,3 MB, sin dependencias y con unos pocos MB de memoria en repo
 - **Arrastrar**: captura la región. **Clic**: captura la ventana bajo el cursor. **Esc o clic derecho**: cancela.
 - **Icono de la bandeja**: clic izquierdo captura; clic derecho abre el menú con los ajustes.
 - Formatos: WebP y JPEG XL. Este último necesita `cjxl.exe` junto a `captura.exe` (viene en el zip).
-- Las opciones avanzadas (patrón del nombre, esfuerzo de compresión) están en `config.txt`.
+- **Nombre de los archivos**, a elegir en los ajustes. Los tres primeros se ordenan solos por fecha:
+  - Fecha: `2026-12-30 15.42.07.webp`
+  - Programa: `2026-12-30 15.42.07 chrome.webp`, para buscar por programa
+  - Número: `2026-12-30 001.webp`, empieza de nuevo cada día
+  - Azar: `k3VbT9xQ2m.webp`, no revela cuándo se hizo
+- Las opciones avanzadas (patrón del nombre a medida, esfuerzo de compresión) están en `config.txt`.
 
 Solo se conecta a internet cuando pulsas "Buscar actualizaciones".
 

@@ -72,7 +72,11 @@ fn capturar_region(hwnd: HWND) {
     let img = match pantalla::capturar() {
         Some((x, y, mut l)) => {
             tiempo("captura de pantalla", t0);
-            seleccion::elegir(x, y, &mut l, &cfg, t0).map(|r| l.recortar(r))
+            seleccion::elegir(x, y, &mut l, &cfg, t0).map(|r| {
+                let usa = [&cfg.nombre, &cfg.subcarpeta].iter().any(|p| p.contains("%pn"));
+                let programa = if usa { pantalla::programa(x, y, &l, r) } else { String::new() };
+                (l.recortar(r), programa)
+            })
         }
         None => {
             avisar(hwnd, "No se pudo capturar la pantalla");
@@ -80,7 +84,7 @@ fn capturar_region(hwnd: HWND) {
         }
     };
     OCUPADO.set(false);
-    let Some(img) = img else { return };
+    let Some((img, programa)) = img else { return };
 
     let t1 = Instant::now();
     if cfg.portapapeles {
@@ -94,7 +98,7 @@ fn capturar_region(hwnd: HWND) {
     // Comprimir va en otro hilo para poder capturar otra vez enseguida
     let destino = hwnd as usize;
     let hilo = std::thread::spawn(move || {
-        if let Err(e) = salida::guardar(&img, &cfg) {
+        if let Err(e) = salida::guardar(&img, &cfg, &programa) {
             let p = Box::into_raw(Box::new(e));
             unsafe { PostMessageW(destino as HWND, WM_ERROR_GUARDANDO, 0, p as LPARAM) };
         }

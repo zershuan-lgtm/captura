@@ -207,8 +207,9 @@ fn expandir_entorno(v: &str) -> String {
     s
 }
 
-/// Sustituye %y %mo %d %h %mi %s y %ra{n}, con la misma sintaxis que ShareX.
-pub fn expandir_patron(p: &str) -> String {
+/// Sustituye %y %mo %d %h %mi %s, %ra{n} y %pn (programa), con la misma sintaxis que ShareX.
+/// El contador %i se queda como está: depende de lo que haya en la carpeta.
+pub fn expandir_patron(p: &str, programa: &str) -> String {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
     let mut s = p.to_string();
@@ -224,6 +225,15 @@ pub fn expandir_patron(p: &str) -> String {
         .replace("%d", &format!("{:02}", t.wDay))
         .replace("%h", &format!("{:02}", t.wHour))
         .replace("%s", &format!("{:02}", t.wSecond))
+        .replace("%pn", programa)
+}
+
+/// Parte un nombre por su contador: "a %i{3}b" -> ("a ", 3 cifras, "b").
+pub fn contador(p: &str) -> Option<(&str, usize, &str)> {
+    let (antes, resto) = p.split_once("%i")?;
+    let cifras = resto.strip_prefix('{').and_then(|r| r.split_once('}')).and_then(|(n, r)| Some((n.parse().ok()?, r)));
+    let (n, despues) = cifras.unwrap_or((1usize, resto));
+    Some((antes, n.min(9), despues))
 }
 
 fn aleatorio(n: usize) -> String {
@@ -285,11 +295,14 @@ mod tests {
 
     #[test]
     fn patrones() {
-        let s = expandir_patron("%y-%mo");
-        assert_eq!((s.len(), s.as_bytes()[4]), (7, b'-'));
-        let r = expandir_patron("%ra{10}");
+        let s = expandir_patron("%y-%mo %pn", "a%d");
+        assert_eq!((s.len(), s.as_bytes()[4], &s[7..]), (11, b'-', " a%d"));
+        let r = expandir_patron("%ra{10}", "");
         assert!(r.len() == 10 && r.chars().all(|c| c.is_ascii_alphanumeric()));
-        assert_ne!(r, expandir_patron("%ra{10}"));
+        assert_ne!(r, expandir_patron("%ra{10}", ""));
+        assert_eq!(contador("a %i{3}b"), Some(("a ", 3, "b")));
+        assert_eq!(contador("%i"), Some(("", 1, "")));
+        assert_eq!(contador("%mi"), None);
     }
 
     #[test]

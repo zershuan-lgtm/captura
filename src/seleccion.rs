@@ -179,7 +179,7 @@ pub fn elegir(vx: i32, vy: i32, original: &mut Lienzo, cfg: &Config, t0: Instant
             original,
             oscuro,
             buffer: Lienzo::nuevo(w, h)?,
-            ventanas: ventanas(vx, vy, w, h),
+            ventanas: ventanas(vx, vy, w, h).into_iter().map(|v| v.1).collect(),
             cursor: POINT { x: (c.x - vx).clamp(0, w - 1), y: (c.y - vy).clamp(0, h - 1) },
             inicio: None,
             resultado: None,

@@ -7,7 +7,9 @@ tecla = ImprPant
 # %ra{10} = 10 caracteres aleatorios. Para una carpeta por día: subcarpeta = %y-%mo\%d
 carpeta = %USERPROFILE%\Pictures\Screenshots
 subcarpeta = %y-%mo
-nombre = %ra{10}
+
+# En el nombre valen además %pn (programa capturado) y %i{3} (contador de 3 cifras, sigue al último de la carpeta).
+nombre = %y-%mo-%d %h.%mi.%s
 
 # webp, jxl, o los dos separados por coma: webp, jxl
 formatos = webp

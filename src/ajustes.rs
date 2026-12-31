@@ -22,12 +22,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const CLASE: &str = "CapturaAjustes";
 // Medidas a escala 100 %
 const ANCHO: f32 = 460.0;
-const ALTO: f32 = 650.0;
+const ALTO: f32 = 730.0;
 const MARGEN: f32 = 20.0;
 const FILA: f32 = 40.0;
 const DERECHA: f32 = ANCHO - MARGEN - 14.0;
 
 const SUBCARPETAS: [(&str, &str); 3] = [("Por mes", "%y-%mo"), ("Por día", "%y-%mo\\%d"), ("Ninguna", "")];
+/// Todos menos el último empiezan por la fecha: por orden alfabético quedan por orden de captura.
+const NOMBRES: [(&str, &str); 4] = [
+    ("Fecha", "%y-%mo-%d %h.%mi.%s"),
+    ("Programa", "%y-%mo-%d %h.%mi.%s %pn"),
+    ("Número", "%y-%mo-%d %i{3}"),
+    ("Azar", "%ra{10}"),
+];
 const SONIDOS: [&str; 5] = ["Ninguno", "Piedra", "Clic", "Gota", "Vidrio"];
 
 thread_local! {
@@ -44,6 +51,7 @@ enum Ctl {
     Volumen,
     Carpeta,
     Subcarpeta(usize),
+    Nombre(usize),
     Webp,
     Jxl,
     CalidadWebp,
@@ -96,6 +104,7 @@ struct Ajustes {
     tema: &'static Tema,
     fuentes: [HFONT; 2], // normal, pequeña
     cfg: Config,
+    ejemplo: String,
     inicio: bool,
     instalada: bool,
     alto: f32,
@@ -262,7 +271,7 @@ impl Ajustes {
         self.opciones(f, 58.0, &SONIDOS, Ctl::Sonido, i);
         self.deslizador(f + FILA, Ctl::Volumen, self.cfg.sonido != "ninguno");
 
-        let filas = ["Carpeta", "Subcarpetas", "Formatos", "Calidad WebP", "Calidad JPEG XL"];
+        let filas = ["Carpeta", "Subcarpetas", "Nombre", "Ejemplo", "Formatos", "Calidad WebP", "Calidad JPEG XL"];
         let f = self.seccion(&mut y, "Archivos", &filas);
         let ruta = config::abreviar(&self.cfg.carpeta).replace("%USERPROFILE%\\", "");
         let z = Zona { x: 104.0, y: f, w: DERECHA - 104.0 - 90.0, h: FILA };
@@ -270,11 +279,15 @@ impl Ajustes {
         self.boton(Zona { x: DERECHA - 78.0, y: f + 6.0, w: 78.0, h: 28.0 }, "Cambiar", Ctl::Carpeta, false);
         let i = SUBCARPETAS.iter().position(|s| s.1 == self.cfg.subcarpeta);
         self.opciones(f + FILA, 76.0, &SUBCARPETAS.map(|s| s.0), Ctl::Subcarpeta, i);
-        let y2 = f + 2.0 * FILA + 6.0;
+        let i = NOMBRES.iter().position(|n| n.1 == self.cfg.nombre);
+        self.opciones(f + 2.0 * FILA, 76.0, &NOMBRES.map(|n| n.0), Ctl::Nombre, i);
+        let z = Zona { x: 104.0, y: f + 3.0 * FILA, w: DERECHA - 104.0, h: FILA };
+        self.texto(z, &self.ejemplo, false, self.tema.tenue, Alineado::Derecha);
+        let y2 = f + 4.0 * FILA + 6.0;
         self.boton(Zona { x: DERECHA - 156.0, y: y2, w: 76.0, h: 28.0 }, "WebP", Ctl::Webp, self.cfg.webp);
         self.boton(Zona { x: DERECHA - 76.0, y: y2, w: 76.0, h: 28.0 }, "JPEG XL", Ctl::Jxl, self.cfg.jxl);
-        self.deslizador(f + 3.0 * FILA, Ctl::CalidadWebp, self.cfg.webp);
-        self.deslizador(f + 4.0 * FILA, Ctl::CalidadJxl, self.cfg.jxl);
+        self.deslizador(f + 5.0 * FILA, Ctl::CalidadWebp, self.cfg.webp);
+        self.deslizador(f + 6.0 * FILA, Ctl::CalidadJxl, self.cfg.jxl);
 
         let version = format!("Versión {VERSION}");
         let general = ["Iniciar con Windows", &version, "Instalar en este PC"];
@@ -357,6 +370,7 @@ impl Ajustes {
         }
         crate::aplicar_config(self.principal);
         self.cfg = crate::config();
+        self.ejemplo = ejemplo(&self.cfg);
     }
 
     fn formatos(&mut self, webp: bool, jxl: bool) {
@@ -383,6 +397,7 @@ impl Ajustes {
                 sonido::tocar(&self.cfg.sonido, self.cfg.volumen);
             }
             Ctl::Subcarpeta(i) => self.fijar("subcarpeta", SUBCARPETAS[i].1),
+            Ctl::Nombre(i) => self.fijar("nombre", NOMBRES[i].1),
             Ctl::Webp => self.formatos(!self.cfg.webp, self.cfg.jxl),
             Ctl::Jxl => self.formatos(self.cfg.webp, !self.cfg.jxl),
             Ctl::Inicio => {
@@ -492,6 +507,16 @@ impl Ajustes {
     fn debajo(&self, x: f32, y: f32) -> Option<Ctl> {
         self.zonas.iter().find(|z| z.0.contiene(x, y)).map(|z| z.1)
     }
+}
+
+/// Cómo se llamaría una captura hecha ahora.
+fn ejemplo(cfg: &Config) -> String {
+    let n = config::expandir_patron(&cfg.nombre, "chrome");
+    let n = match config::contador(&n) {
+        Some((antes, cifras, despues)) => format!("{antes}{:0cifras$}{despues}", 1),
+        None => n,
+    };
+    n + if cfg.webp { ".webp" } else { ".jxl" }
 }
 
 fn bgr(c: u32) -> COLORREF {
@@ -692,6 +717,7 @@ pub fn abrir(principal: HWND) {
             hwnd, principal, lienzo, escala, tema,
             fuentes: [letra(13.0, FW_NORMAL), letra(12.0, FW_SEMIBOLD)],
             cfg: crate::config(),
+            ejemplo: ejemplo(&crate::config()),
             inicio: crate::inicia_con_windows(),
             instalada, alto,
             zonas: Vec::new(),

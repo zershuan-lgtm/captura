@@ -1,11 +1,12 @@
 //! Qué se hace con la imagen: portapapeles y archivos.
 
-use crate::config::{expandir_patron, Config};
+use crate::config::{contador, expandir_patron, Config};
 use crate::pantalla::Imagen;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER;
 use windows_sys::Win32::System::DataExchange::*;
@@ -13,6 +14,9 @@ use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const CF_DIB: u32 = 8;
+
+/// Nombres ya elegidos por capturas que aún se están comprimiendo.
+static RESERVADOS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Copia como DIB de 24 bits, que es lo que entienden todos los programas.
 pub fn copiar(img: &Imagen, ventana: HWND) -> Result<(), String> {
@@ -61,10 +65,10 @@ pub fn copiar(img: &Imagen, ventana: HWND) -> Result<(), String> {
 }
 
 /// Guarda en cada formato activado. Un formato que falla no impide el otro.
-pub fn guardar(img: &Imagen, cfg: &Config) -> Result<(), String> {
-    let carpeta = Path::new(&cfg.carpeta).join(expandir_patron(&cfg.subcarpeta));
+pub fn guardar(img: &Imagen, cfg: &Config, programa: &str) -> Result<(), String> {
+    let carpeta = Path::new(&cfg.carpeta).join(expandir_patron(&cfg.subcarpeta, programa));
     std::fs::create_dir_all(&carpeta).map_err(|e| format!("{}: {e}", carpeta.display()))?;
-    let base = nombre_libre(&carpeta, &cfg.nombre);
+    let base = nombre_libre(&carpeta, &expandir_patron(&cfg.nombre, programa));
     let con_ext = |x: &str| PathBuf::from(format!("{}.{x}", base.display()));
     let mut errores = Vec::new();
     if cfg.webp {
@@ -77,18 +81,40 @@ pub fn guardar(img: &Imagen, cfg: &Config) -> Result<(), String> {
             errores.push(e);
         }
     }
+    RESERVADOS.lock().unwrap().retain(|r| *r != base);
     if errores.is_empty() { Ok(()) } else { Err(errores.join("\n")) }
 }
 
-fn nombre_libre(carpeta: &Path, patron: &str) -> PathBuf {
-    let nombre = expandir_patron(patron);
-    let mut n = 1;
-    let mut base = carpeta.join(&nombre);
-    while ["webp", "jxl"].iter().any(|x| Path::new(&format!("{}.{x}", base.display())).exists()) {
+/// Elige un nombre que no exista y lo reserva hasta que la captura esté guardada.
+fn nombre_libre(carpeta: &Path, nombre: &str) -> PathBuf {
+    let mut reservados = RESERVADOS.lock().unwrap();
+    let partes = contador(nombre);
+    let mut n = partes.map_or(1, |(antes, ..)| ultimo(carpeta, antes) + 1);
+    loop {
+        let base = carpeta.join(match partes {
+            Some((antes, cifras, despues)) => format!("{antes}{n:0cifras$}{despues}"),
+            None if n == 1 => nombre.to_string(),
+            None => format!("{nombre} ({n})"),
+        });
+        let existe = |x| Path::new(&format!("{}.{x}", base.display())).exists();
+        if !reservados.contains(&base) && !existe("webp") && !existe("jxl") {
+            reservados.push(base.clone());
+            return base;
+        }
         n += 1;
-        base = carpeta.join(format!("{nombre} ({n})"));
     }
-    base
+}
+
+/// El número más alto que sigue a `antes` en los archivos de la carpeta.
+fn ultimo(carpeta: &Path, antes: &str) -> u64 {
+    let numero = |e: std::io::Result<std::fs::DirEntry>| {
+        let nombre = e.ok()?.file_name().into_string().ok()?;
+        let resto = nombre.strip_prefix(antes)?;
+        let fin = resto.find(|c: char| !c.is_ascii_digit()).unwrap_or(resto.len());
+        // Más de 9 cifras no es un contador: será una fecha o un identificador
+        resto[..fin].parse().ok().filter(|_| fin <= 9)
+    };
+    std::fs::read_dir(carpeta).map_or(0, |d| d.filter_map(numero).max().unwrap_or(0))
 }
 
 fn escribir(ruta: &Path, datos: &[u8]) -> Result<(), String> {
@@ -152,4 +178,26 @@ pub fn jxl(img: &Imagen, cfg: &Config) -> Result<Vec<u8>, String> {
         return Err(format!("cjxl falló ({})", r.status));
     }
     Ok(r.stdout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nombres_sin_repetir() {
+        let d = std::env::temp_dir().join(format!("captura-prueba-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let libre = |p: &str| nombre_libre(&d, p).file_name().unwrap().to_str().unwrap().to_string();
+        // Sin archivos todavía: solo cuentan las reservas
+        assert_eq!([libre("a %i{3}"), libre("a %i{3}")], ["a 001", "a 002"]);
+        assert_eq!([libre("f 10.20.30"), libre("f 10.20.30")], ["f 10.20.30", "f 10.20.30 (2)"]);
+        // Sigue al último, sin rellenar huecos, y pasa de 999
+        for n in ["b 007.webp", "b 999.jxl", "b 20261230101010.webp", "b x.webp"] {
+            std::fs::write(d.join(n), "").unwrap();
+        }
+        assert_eq!(libre("b %i{3}"), "b 1000");
+        assert_eq!(libre("c %i{3}"), "c 001");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
