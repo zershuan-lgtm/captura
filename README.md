@@ -3,12 +3,14 @@
 Capturador de región mínimo para Windows. Pulsa `ImprPant`, arrastra un rectángulo y suelta:
 la imagen queda en el portapapeles y guardada en `Imágenes\Screenshots\AAAA-MM\`.
 
-Un ejecutable de 1,3 MB, sin instalador y con unos pocos MB de memoria en reposo.
+Un ejecutable de 1,3 MB, sin dependencias y con unos pocos MB de memoria en reposo.
 
 ## Instalar
 
 1. Descarga `captura-windows.zip` de la [última versión](../../releases/latest) y descomprímelo donde quieras.
 2. Abre `captura.exe`. Windows puede avisar de que el editor es desconocido, porque no está firmado.
+3. Opcional: en los ajustes pulsa **Instalar**. Queda en el menú Inicio y en la búsqueda, y se quita desde
+   Configuración > Aplicaciones. También vale `captura.exe --instalar`.
 
 ## Usar
 
@@ -30,6 +32,7 @@ Solo se conecta a internet cuando pulsas "Buscar actualizaciones".
 | `src/ajustes.rs` | Ventana de ajustes |
 | `src/sonido.rs` | Sonido de captura |
 | `src/actualizar.rs` | Actualizaciones desde GitHub |
+| `src/instalar.rs` | Instalación y desinstalación |
 | `src/config.rs` | Lectura y escritura de `config.txt` |
 
 Compilar: hacen falta Rust (`stable-x86_64-pc-windows-gnu`) y MinGW-w64. `compilar.ps1` los busca en

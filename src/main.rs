@@ -4,6 +4,7 @@
 mod actualizar;
 mod ajustes;
 mod config;
+mod instalar;
 mod pantalla;
 mod salida;
 mod seleccion;
@@ -32,7 +33,7 @@ const M_CARPETA: usize = 2;
 const M_CONFIG: usize = 3;
 const M_RECARGAR: usize = 4;
 const M_AJUSTES: usize = 5;
-const M_SALIR: usize = 6;
+pub const M_SALIR: usize = 6;
 
 thread_local! {
     static CONFIG: RefCell<Option<Config>> = const { RefCell::new(None) };
@@ -197,7 +198,7 @@ pub fn aplicar_config(hwnd: HWND) {
 
 // ---------- Inicio con Windows ----------
 
-const CLAVE_RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+pub const CLAVE_RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 pub fn inicia_con_windows() -> bool {
     unsafe {
@@ -277,10 +278,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
 
 fn main() {
     unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if instalar::orden() {
+            return;
+        }
         let nombre = ancho("Captura");
         // Tras actualizar, la versión anterior tarda un momento en cerrarse
         let actualizado = std::env::args().any(|a| a == actualizar::ARGUMENTO);
-        let mut intentos = if actualizado { 100 } else { 0 };
+        let instalado = std::env::args().any(|a| a == instalar::INSTALADO);
+        let mut intentos = if actualizado || instalado { 100 } else { 0 };
         loop {
             let m = CreateMutexW(null(), 0, nombre.as_ptr());
             if GetLastError() != ERROR_ALREADY_EXISTS {
@@ -300,7 +306,7 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         actualizar::limpiar();
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        instalar::refrescar_registro();
         let mut wc: WNDCLASSW = std::mem::zeroed();
         wc.lpfnWndProc = Some(proc);
         wc.hInstance = instancia();
@@ -315,6 +321,8 @@ fn main() {
         aplicar_config(hwnd);
         if actualizado {
             ajustes::estado_actualizacion(actualizar::Estado::Actualizado);
+        }
+        if actualizado || instalado {
             ajustes::abrir(hwnd);
         }
         let mut m: MSG = std::mem::zeroed();

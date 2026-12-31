@@ -5,7 +5,7 @@
 use crate::actualizar::{self, Estado, VERSION};
 use crate::config::{self, Config};
 use crate::pantalla::Lienzo;
-use crate::{ancho, avisar, instancia, sonido};
+use crate::{ancho, avisar, instalar, instancia, sonido};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::core::GUID;
@@ -50,6 +50,7 @@ enum Ctl {
     CalidadJxl,
     Inicio,
     Actualizar,
+    Instalar,
 }
 
 /// Colores 0xRRGGBB
@@ -96,6 +97,8 @@ struct Ajustes {
     fuentes: [HFONT; 2], // normal, pequeña
     cfg: Config,
     inicio: bool,
+    instalada: bool,
+    alto: f32,
     zonas: Vec<(Zona, Ctl)>,
     encima: Option<Ctl>,
     arrastre: Option<Ctl>,
@@ -237,7 +240,7 @@ impl Ajustes {
 
     fn pintar(&mut self) {
         self.zonas.clear();
-        let todo = Zona { x: -1.0, y: -1.0, w: ANCHO + 2.0, h: ALTO + 2.0 };
+        let todo = Zona { x: -1.0, y: -1.0, w: ANCHO + 2.0, h: self.alto + 2.0 };
         self.caja(todo, 0.0, self.tema.fondo);
         let mut y = 8.0;
 
@@ -273,7 +276,9 @@ impl Ajustes {
         self.deslizador(f + 3.0 * FILA, Ctl::CalidadWebp, self.cfg.webp);
         self.deslizador(f + 4.0 * FILA, Ctl::CalidadJxl, self.cfg.jxl);
 
-        let f = self.seccion(&mut y, "General", &["Iniciar con Windows", &format!("Versión {VERSION}")]);
+        let version = format!("Versión {VERSION}");
+        let general = ["Iniciar con Windows", &version, "Instalar en este PC"];
+        let f = self.seccion(&mut y, "General", &general[..if self.instalada { 2 } else { 3 }]);
         self.interruptor(f, Ctl::Inicio, self.inicio);
         let (nota, boton, destacar) = match ESTADO.with_borrow(|e| e.clone()) {
             Estado::Reposo => (String::new(), "Buscar actualizaciones".to_string(), false),
@@ -289,6 +294,10 @@ impl Ajustes {
         self.boton(Zona { x: DERECHA - w, y: y2 + 6.0, w, h: 28.0 }, &boton, Ctl::Actualizar, destacar);
         let z = Zona { x: 134.0, y: y2, w: DERECHA - 134.0 - w - 10.0, h: FILA };
         self.texto(z, &nota, true, self.tema.tenue, Alineado::Derecha);
+        if !self.instalada {
+            let z = Zona { x: DERECHA - 120.0, y: y2 + FILA + 6.0, w: 120.0, h: 28.0 };
+            self.boton(z, "Instalar", Ctl::Instalar, false);
+        }
     }
 
     fn repintar(&self) {
@@ -380,6 +389,13 @@ impl Ajustes {
                 crate::alternar_inicio(self.principal);
                 self.inicio = crate::inicia_con_windows();
             }
+            Ctl::Instalar => match instalar::instalar() {
+                // La copia instalada ya está arrancando: esta se cierra
+                Ok(()) => unsafe {
+                    PostMessageW(self.principal, WM_COMMAND, crate::M_SALIR, 0);
+                },
+                Err(e) => avisar(self.principal, &format!("No se pudo instalar: {e}")),
+            },
             Ctl::Actualizar => {
                 let nuevo = match ESTADO.with_borrow(|e| e.clone()) {
                     Estado::Buscando | Estado::Instalando | Estado::Reiniciar => return,
@@ -651,8 +667,10 @@ pub fn abrir(principal: HWND) {
         let mut borde: RECT = std::mem::zeroed();
         AdjustWindowRectExForDpi(&mut borde, estilo, 0, 0, dpi);
         let (bw, bh) = (borde.right - borde.left, borde.bottom - borde.top);
-        let escala = (dpi as f32 / 96.0).min((area.bottom - area.top - bh) as f32 / ALTO);
-        let (w, h) = ((ANCHO * escala) as i32, (ALTO * escala) as i32);
+        let instalada = instalar::instalada();
+        let alto = if instalada { ALTO } else { ALTO + FILA };
+        let escala = (dpi as f32 / 96.0).min((area.bottom - area.top - bh) as f32 / alto);
+        let (w, h) = ((ANCHO * escala) as i32, (alto * escala) as i32);
         let Some(lienzo) = Lienzo::nuevo(w, h) else { return };
         let x = area.left + (area.right - area.left - w - bw) / 2;
         let y = area.top + (area.bottom - area.top - h - bh) / 2;
@@ -675,6 +693,7 @@ pub fn abrir(principal: HWND) {
             fuentes: [letra(13.0, FW_NORMAL), letra(12.0, FW_SEMIBOLD)],
             cfg: crate::config(),
             inicio: crate::inicia_con_windows(),
+            instalada, alto,
             zonas: Vec::new(),
             encima: None, arrastre: None, foco: None,
             esperando_tecla: false, tecla_ocupada: false,
@@ -688,10 +707,10 @@ pub fn abrir(principal: HWND) {
 
 // ---------- Diálogo de carpeta (IFileOpenDialog) ----------
 
-type Obj = *mut core::ffi::c_void;
+pub type Obj = *mut core::ffi::c_void;
 
 /// Método `n` de la tabla virtual de un objeto COM.
-unsafe fn metodo(o: Obj, n: usize) -> *const core::ffi::c_void {
+pub unsafe fn metodo(o: Obj, n: usize) -> *const core::ffi::c_void {
     *(*(o as *const *const *const core::ffi::c_void)).add(n)
 }
 
